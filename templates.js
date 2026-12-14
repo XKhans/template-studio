@@ -1,6 +1,7 @@
 /* Animation templates, Minecraft / YouTube gaming style.
    Every template draws on a fixed 1920 x 1080 stage. The app fits and centres
-   that stage inside any output size, so one template works in 16:9, 9:16 and 1:1.
+   that stage inside any output size, so 9:16 and 1:1 outputs show the same shot
+   with side bars. The layouts are made for 16:9.
    A template is: { id, name, group, duration, fields[], draw(ctx, t, params, duration) }
    t is the time in seconds. Draw only what is visible at t. Never keep state. */
 
@@ -532,10 +533,10 @@ function pushLimb(list, parent, px, py, pz, w, h, d, color, angle) {
 var SKIN_PARTS = {
   head: { u: 0, v: 0, w: 8, h: 8, d: 8 },
   body: { u: 16, v: 16, w: 8, h: 12, d: 4 },
-  armR: { u: 40, v: 16, w: 4, h: 12, d: 4 },
-  armL: { u: 32, v: 48, w: 4, h: 12, d: 4 },
-  legR: { u: 0, v: 16, w: 4, h: 12, d: 4 },
-  legL: { u: 16, v: 48, w: 4, h: 12, d: 4 }
+  armR: { u: 32, v: 48, w: 4, h: 12, d: 4 },
+  armL: { u: 40, v: 16, w: 4, h: 12, d: 4 },
+  legR: { u: 16, v: 48, w: 4, h: 12, d: 4 },
+  legL: { u: 0, v: 16, w: 4, h: 12, d: 4 }
 };
 
 /* One body part, textured with the real skin. */
@@ -570,7 +571,7 @@ function pushSkinBox(list, m, dims, img) {
     }
     var r = rects[i];
     list.push({
-      pts: pts, depth: depth / 4,
+      pts: pts, depth: depth / 4, k: f.k,
       tex: { img: img, sx: r[0], sy: r[1], sw: r[2], sh: r[3] }
     });
   }
@@ -1090,9 +1091,7 @@ var TEMPLATES = [
           { label: 'Kai', value: 'kai' }
         ]
       },
-      { key: 'heroShirt', label: 'Hero fallback colour', type: 'color', value: '#2fbfa0' },
-      { key: 'leftShirt', label: 'Left player colour', type: 'color', value: '#8a2be2' },
-      { key: 'rightShirt', label: 'Right player colour', type: 'color', value: '#c0392b' },
+      { key: 'heroShirt', label: 'Glow colour', type: 'color', value: '#2fbfa0' },
       { key: 'accent', label: 'Text and frame colour', type: 'color', value: '#ff5cf0' }
     ],
     draw: function (c, t, p, dur) {
@@ -1206,16 +1205,31 @@ var TEMPLATES = [
         var q3 = project(f.pts[3]);
 
         if (f.tex) {
-          var t = f.tex;
+          var tex = f.tex;
           c.save();
           c.imageSmoothingEnabled = false;
           c.transform(
-            (q1[0] - q0[0]) / t.sw, (q1[1] - q0[1]) / t.sw,
-            (q0[0] - q3[0]) / t.sh, (q0[1] - q3[1]) / t.sh,
+            (q1[0] - q0[0]) / tex.sw, (q1[1] - q0[1]) / tex.sw,
+            (q0[0] - q3[0]) / tex.sh, (q0[1] - q3[1]) / tex.sh,
             q3[0], q3[1]
           );
-          c.drawImage(t.img, t.sx, t.sy, t.sw, t.sh, 0, 0, t.sw, t.sh);
+          c.drawImage(tex.img, tex.sx, tex.sy, tex.sw, tex.sh, 0, 0, tex.sw, tex.sh);
           c.restore();
+
+          var bright = f.k === undefined ? 1 : f.k;
+          if (bright !== 1) {
+            c.beginPath();
+            c.moveTo(q0[0], q0[1]);
+            for (var m2 = 1; m2 < 4; m2++) {
+              var qm = project(f.pts[m2]);
+              c.lineTo(qm[0], qm[1]);
+            }
+            c.closePath();
+            c.fillStyle = bright < 1
+              ? 'rgba(0,0,0,' + Math.min(0.45, (1 - bright) * 0.9) + ')'
+              : 'rgba(255,255,255,' + Math.min(0.2, (bright - 1) * 1.1) + ')';
+            c.fill();
+          }
           continue;
         }
 
@@ -1235,7 +1249,7 @@ var TEMPLATES = [
 
       var hit = seg(t, HIT, HIT + 0.45);
       if (hit > 0 && hit < 1) {
-        var hx = 1030, hy = ground - 71 * k;
+        var hx = 1640, hy = ground - 60 * k;
         c.save();
         c.globalAlpha = o * (1 - hit);
         var ig = c.createRadialGradient(hx, hy, 2, hx, hy, 120 + 90 * E.outCubic(hit));
@@ -1256,7 +1270,7 @@ var TEMPLATES = [
 
       var flash = Math.max(0, 1 - seg(t, HIT + 0.12, HIT + 0.4));
       if (flash > 0) {
-        c.globalAlpha = o * flash * 0.25;
+        c.globalAlpha = o * flash * 0.18;
         c.fillStyle = '#ffffff';
         c.fillRect(0, 0, 1920, 1080);
         c.globalAlpha = o;

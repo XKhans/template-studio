@@ -33,6 +33,9 @@ PNG frames with a transparent background at 1920x1080, 1080x1920, 1080x1080,
 4K or 720p, at 24, 30 or 60 fps.
 Import the folder as an image sequence in your editor and put it above the video.
 
+The layouts are built for 16:9. Portrait and square sizes keep the same shot
+with transparent side bars, so crop or reframe them in your editor.
+
 ## Minecraft art
 
 The app loads real block and item textures, player skins and the game font
