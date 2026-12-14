@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Template Studio</title>
+<style>
+  :root{
+    --bg:#0c0c11; --panel:#12121a; --panel2:#191922; --line:#262633;
+    --txt:#e8e8f0; --dim:#9393a8; --acc:#7c5cff;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--txt);
+    font:14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+    overflow:hidden;
+  }
+  header{
+    height:56px; display:flex; align-items:center; gap:12px; padding:0 16px;
+    border-bottom:1px solid var(--line); background:var(--panel);
+  }
+  .brand{font-weight:800; letter-spacing:.4px}
+  .brand span{color:var(--acc)}
+  .hint{color:var(--dim); font-size:12px}
+  .spacer{flex:1}
+  button{
+    font:inherit; color:var(--txt); background:var(--panel2); border:1px solid var(--line);
+    border-radius:9px; padding:8px 14px; cursor:pointer;
+  }
+  button:hover{border-color:#3a3a4d}
+  button.primary{background:var(--acc); border-color:var(--acc); color:#fff; font-weight:700}
+  button.primary:hover{filter:brightness(1.08)}
+  button:disabled{opacity:.45; cursor:default}
+
+  main{display:grid; grid-template-columns:220px 1fr 330px; height:calc(100vh - 56px)}
+
+  #templates{border-right:1px solid var(--line); overflow:auto; padding:14px 10px 30px; background:var(--panel)}
+  .groupTitle{font-size:11px; letter-spacing:1.4px; text-transform:uppercase; color:var(--dim); padding:14px 10px 6px}
+  .tplBtn{
+    display:block; width:100%; text-align:left; padding:9px 12px; margin-bottom:3px;
+    border-radius:8px; border:1px solid transparent; background:transparent; color:var(--txt);
+  }
+  .tplBtn:hover{background:var(--panel2)}
+  .tplBtn.on{background:rgba(124,92,255,.16); border-color:rgba(124,92,255,.5)}
+
+  #stage{display:flex; flex-direction:column; min-width:0; min-height:0}
+  #canvasWrap{
+    flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:18px;
+    background:
+      linear-gradient(45deg,#15151c 25%,transparent 25%,transparent 75%,#15151c 75%),
+      linear-gradient(45deg,#15151c 25%,transparent 25%,transparent 75%,#15151c 75%);
+    background-size:32px 32px; background-position:0 0,16px 16px; background-color:#0f0f15;
+  }
+  #canvas{width:100%; height:100%; object-fit:contain; display:block}
+  #transport{
+    display:flex; align-items:center; gap:12px; padding:10px 16px;
+    border-top:1px solid var(--line); background:var(--panel);
+  }
+  #transport input[type=range]{flex:1; accent-color:var(--acc)}
+  #timecode{font-variant-numeric:tabular-nums; color:var(--dim); min-width:74px; font-size:12px}
+  select{font:inherit; color:var(--txt); background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:5px 8px}
+  label.chk{color:var(--dim); font-size:12px; display:flex; align-items:center; gap:5px}
+
+  #progress{display:none; align-items:center; gap:10px; padding:8px 16px; border-top:1px solid var(--line); background:var(--panel2)}
+  #progress.on{display:flex}
+  #progress .bar{flex:1; height:6px; background:#26263a; border-radius:3px; overflow:hidden}
+  #progress .bar > i{display:block; height:100%; width:0; background:var(--acc)}
+  #progress span{font-size:12px; color:var(--dim); min-width:150px}
+
+  #controls{border-left:1px solid var(--line); overflow:auto; padding:16px 16px 40px; background:var(--panel)}
+  .ctlTitle{font-weight:800; font-size:15px; margin-bottom:2px}
+  .ctlMeta{color:var(--dim); font-size:12px; margin-bottom:16px}
+  .field{margin-bottom:13px}
+  .field label{display:block; font-size:11px; letter-spacing:.7px; text-transform:uppercase; color:var(--dim); margin-bottom:5px}
+  .field input[type=text], .field input[type=number], .field textarea{
+    width:100%; font:inherit; color:var(--txt); background:var(--panel2);
+    border:1px solid var(--line); border-radius:8px; padding:8px 10px;
+  }
+  .field textarea{resize:vertical; min-height:64px}
+  .field input[type=color]{width:100%; height:34px; background:transparent; border:1px solid var(--line); border-radius:8px; padding:2px}
+  .field select{width:100%}
+  .row{display:flex; gap:8px}
+  .row > *{flex:1; min-width:0}
+  .imgRow{display:flex; gap:8px; align-items:center}
+  .imgRow img{width:52px; height:38px; object-fit:cover; border-radius:6px; border:1px solid var(--line)}
+  .note{color:var(--dim); font-size:11.5px; line-height:1.5; margin-top:18px; border-top:1px solid var(--line); padding-top:14px}
+  .note b{color:var(--txt)}
+
+  body.shot{overflow:hidden}
+  body.shot header, body.shot aside, body.shot #transport, body.shot #progress{display:none}
+  body.shot main{grid-template-columns:1fr; height:100vh}
+  body.shot #canvasWrap{padding:0; background:#0d0d12}
+  body.shot #canvas{width:100vw; height:100vh; max-width:none; max-height:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Template <span>Studio</span></div>
+  <div class="hint">Pick a template, change the fields, export the frames.</div>
+  <div class="spacer"></div>
+  <button id="frameBtn">Save current frame</button>
+  <button id="exportBtn" class="primary">Export PNG frames</button>
+</header>
+
+<main>
+  <aside id="templates"></aside>
+
+  <section id="stage">
+    <div id="canvasWrap"><canvas id="canvas"></canvas></div>
+    <div id="transport">
+      <button id="playBtn" title="Play / pause">Play</button>
+      <input type="range" id="scrub" min="0" max="999" value="0">
+      <span id="timecode">0.00 / 0.00 s</span>
+      <select id="sizeSel">
+        <option value="1920x1080">1920 x 1080</option>
+        <option value="1080x1920">1080 x 1920</option>
+        <option value="1080x1080">1080 x 1080</option>
+        <option value="3840x2160">3840 x 2160</option>
+        <option value="1280x720">1280 x 720</option>
+      </select>
+      <select id="fpsSel">
+        <option value="24">24 fps</option>
+        <option value="30" selected>30 fps</option>
+        <option value="60">60 fps</option>
+      </select>
+      <label class="chk"><input type="checkbox" id="guidesBox"> guides</label>
+    </div>
+    <div id="progress">
+      <span id="progressLabel">Rendering</span>
+      <div class="bar"><i id="progressFill"></i></div>
+      <button id="cancelBtn">Cancel</button>
+    </div>
+  </section>
+
+  <aside id="controls"></aside>
+</main>
+
+<script src="lib/zip.js"></script>
+<script src="templates.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
