@@ -338,12 +338,12 @@ function drawCube(c, cx, cy, size, rotY, rotX, style) {
   for (var i = 0; i < V.length; i++) P.push(rot(V[i]));
 
   var faces = [
-    { i: [4, 5, 6, 7], n: [0, 0, 1], col: style.side },
-    { i: [1, 0, 3, 2], n: [0, 0, -1], col: shade(style.side, 0.82) },
-    { i: [5, 1, 2, 6], n: [1, 0, 0], col: shade(style.side, 0.9) },
-    { i: [0, 4, 7, 3], n: [-1, 0, 0], col: shade(style.side, 0.72) },
-    { i: [3, 7, 6, 2], n: [0, 1, 0], col: style.top },
-    { i: [0, 1, 5, 4], n: [0, -1, 0], col: style.bottom }
+    { i: [4, 5, 6, 7], n: [0, 0, 1], col: style.side, tex: 'front', dim: 0 },
+    { i: [1, 0, 3, 2], n: [0, 0, -1], col: shade(style.side, 0.82), tex: 'back', dim: 0.2 },
+    { i: [5, 1, 2, 6], n: [1, 0, 0], col: shade(style.side, 0.9), tex: 'right', dim: 0.1 },
+    { i: [0, 4, 7, 3], n: [-1, 0, 0], col: shade(style.side, 0.72), tex: 'left', dim: 0.26 },
+    { i: [3, 7, 6, 2], n: [0, 1, 0], col: style.top, tex: 'top', dim: -0.12 },
+    { i: [0, 1, 5, 4], n: [0, -1, 0], col: style.bottom, tex: 'bottom', dim: 0.42 }
   ];
 
   var list = [];
@@ -357,23 +357,58 @@ function drawCube(c, cx, cy, size, rotY, rotX, style) {
       pts.push([cx + q[0] * size, cy - q[1] * size]);
       depth += q[2];
     }
-    list.push({ pts: pts, col: faces[f].col, depth: depth / 4 });
+    list.push({
+      pts: pts, col: faces[f].col, depth: depth / 4, dim: faces[f].dim,
+      tex: style.tex ? style.tex[faces[f].tex] : null
+    });
   }
 
   list.sort(function (a, b) { return a.depth - b.depth; });
 
   for (var k = 0; k < list.length; k++) {
     var it = list[k];
+    var p0 = it.pts[0], p1 = it.pts[1], p3 = it.pts[3];
+
+    if (it.tex) {
+      c.save();
+      c.imageSmoothingEnabled = false;
+      c.transform(
+        (p1[0] - p0[0]) / 16, (p1[1] - p0[1]) / 16,
+        (p0[0] - p3[0]) / 16, (p0[1] - p3[1]) / 16,
+        p3[0], p3[1]
+      );
+      c.drawImage(it.tex, 0, 0, 16, 16);
+      c.restore();
+    }
+
     c.beginPath();
-    c.moveTo(it.pts[0][0], it.pts[0][1]);
+    c.moveTo(p0[0], p0[1]);
     for (var m = 1; m < 4; m++) c.lineTo(it.pts[m][0], it.pts[m][1]);
     c.closePath();
-    c.fillStyle = it.col;
-    c.fill();
+    if (!it.tex) {
+      c.fillStyle = it.col;
+      c.fill();
+    }
+    if (it.dim) {
+      c.fillStyle = it.dim < 0 ? 'rgba(255,255,255,' + (-it.dim) + ')' : 'rgba(0,0,0,' + it.dim + ')';
+      c.fill();
+    }
     c.strokeStyle = it.col;
     c.lineWidth = 1.5;
     c.stroke();
   }
+}
+
+/* Real block textures for the showcase, when the game files are loaded. */
+function blockTex(key) {
+  var mc = window.MC || {};
+  if (key === 'grass') {
+    if (!mc.grass_block_side) return null;
+    return { front: mc.grass_block_side, back: mc.grass_block_side, left: mc.grass_block_side, right: mc.grass_block_side, top: mc.grass_block_top, bottom: mc.dirt };
+  }
+  var img = mc[key + '_block'];
+  if (!img) return null;
+  return { front: img, back: img, left: img, right: img, top: img, bottom: img };
 }
 
 function sparkles(c, cx, cy, radius, t, color, count) {
@@ -923,7 +958,8 @@ var TEMPLATES = [
       var o = 1 - E.inCubic(seg(t, dur - 0.55, dur));
       if (o <= 0) return;
       var inA = E.outBack(seg(t, 0.05, 0.7), 1.4);
-      var style = BLOCKS[p.block] || BLOCKS.diamond;
+      var base = BLOCKS[p.block] || BLOCKS.diamond;
+      var style = { side: base.side, top: base.top, bottom: base.bottom, tex: blockTex(p.block) };
       var cx = 960, cy = 415;
 
       c.save();
