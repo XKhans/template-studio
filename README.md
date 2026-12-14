@@ -13,6 +13,7 @@ Open `index.html` in Chrome. No install and no account needed.
 - **Elimination Overlay** - slamming banner with place and kill count
 - **3D Item Showcase** - real 3D block spinning over a glow, with item name
 - **Pixel Title** - blocky typed title with subtitle
+- **Player Attack** - two 3D block characters, a sword clash, impact burst and hit text
 
 ## Add your own
 

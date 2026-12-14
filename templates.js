@@ -310,6 +310,127 @@ var FONTS = [
 
 var F_ACCENT = { key: 'accent', label: 'Accent colour', type: 'color', value: '#3ddc84' };
 
+/* ---------- tiny 3D engine for box models ---------- */
+
+function m4mul(a, b) {
+  var r = [];
+  for (var i = 0; i < 3; i++) {
+    for (var j = 0; j < 4; j++) {
+      if (j < 3) r[i * 4 + j] = a[i * 4] * b[j] + a[i * 4 + 1] * b[4 + j] + a[i * 4 + 2] * b[8 + j];
+      else r[i * 4 + 3] = a[i * 4] * b[3] + a[i * 4 + 1] * b[7] + a[i * 4 + 2] * b[11] + a[i * 4 + 3];
+    }
+  }
+  return r;
+}
+
+function m4trans(x, y, z) { return [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z]; }
+
+function m4rotX(r) {
+  var c = Math.cos(r), s = Math.sin(r);
+  return [1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0];
+}
+
+function m4rotY(r) {
+  var c = Math.cos(r), s = Math.sin(r);
+  return [c, 0, s, 0, 0, 1, 0, 0, -s, 0, c, 0];
+}
+
+function m4rotZ(r) {
+  var c = Math.cos(r), s = Math.sin(r);
+  return [c, -s, 0, 0, s, c, 0, 0, 0, 0, 1, 0];
+}
+
+function m4apply(m, p) {
+  return [
+    m[0] * p[0] + m[1] * p[1] + m[2] * p[2] + m[3],
+    m[4] * p[0] + m[5] * p[1] + m[6] * p[2] + m[7],
+    m[8] * p[0] + m[9] * p[1] + m[10] * p[2] + m[11]
+  ];
+}
+
+function m4dir(m, p) {
+  return [
+    m[0] * p[0] + m[1] * p[1] + m[2] * p[2],
+    m[4] * p[0] + m[5] * p[1] + m[6] * p[2],
+    m[8] * p[0] + m[9] * p[1] + m[10] * p[2]
+  ];
+}
+
+var BOX_FACES = [
+  { i: [4, 5, 6, 7], n: [0, 0, 1], k: 1.0 },
+  { i: [1, 0, 3, 2], n: [0, 0, -1], k: 0.8 },
+  { i: [5, 1, 2, 6], n: [1, 0, 0], k: 0.92 },
+  { i: [0, 4, 7, 3], n: [-1, 0, 0], k: 0.74 },
+  { i: [3, 7, 6, 2], n: [0, 1, 0], k: 1.07 },
+  { i: [0, 1, 5, 4], n: [0, -1, 0], k: 0.58 }
+];
+
+function pushBox(list, m, w, h, d, color) {
+  var X = w / 2, Y = h / 2, Z = d / 2;
+  var V = [
+    [-X, -Y, -Z], [X, -Y, -Z], [X, Y, -Z], [-X, Y, -Z],
+    [-X, -Y, Z], [X, -Y, Z], [X, Y, Z], [-X, Y, Z]
+  ];
+  var P = [];
+  for (var v = 0; v < 8; v++) P.push(m4apply(m, V[v]));
+
+  for (var i = 0; i < BOX_FACES.length; i++) {
+    var f = BOX_FACES[i];
+    var n = m4dir(m, f.n);
+    if (n[2] <= 0.0001) continue;
+    var pts = [];
+    var depth = 0;
+    for (var j = 0; j < 4; j++) {
+      pts.push(P[f.i[j]]);
+      depth += P[f.i[j]][2];
+    }
+    list.push({ pts: pts, depth: depth / 4, col: shade(color, f.k) });
+  }
+}
+
+function pushLimb(list, parent, px, py, pz, w, h, d, color, angle) {
+  var pm = m4mul(parent, m4trans(px, py, pz));
+  pm = m4mul(pm, m4rotX(angle));
+  pushBox(list, m4mul(pm, m4trans(0, -h / 2, 0)), w, h, d, color);
+  return pm;
+}
+
+/* A Minecraft style player: 8:12:4 body, 8 head, 4 wide limbs. 1 unit = 1 skin pixel. */
+function pushCharacter(list, o) {
+  var m = m4trans(o.x, o.y || 0, o.z || 0);
+  m = m4mul(m, m4rotY(o.yaw || 0));
+  if (o.tilt) m = m4mul(m, m4rotZ(o.tilt));
+
+  var shirt = o.shirt || '#2f6fd0';
+  var pants = o.pants || '#2a2a38';
+  var skin = o.skin || '#d9a06b';
+
+  pushLimb(list, m, -2.05, 12, 0, 3.9, 12, 4, shade(pants, 0.92), o.legL || 0);
+  pushLimb(list, m, 2.05, 12, 0, 3.9, 12, 4, pants, o.legR || 0);
+
+  pushBox(list, m4mul(m, m4trans(0, 18, 0)), 8, 12, 4, shirt);
+
+  pushLimb(list, m, -6, 24, 0, 4, 12, 4, shirt, o.armL || 0);
+  var armR = pushLimb(list, m, 6, 24, 0, 4, 12, 4, shirt, o.armR || 0);
+
+  var hm = m4mul(m, m4trans(0, 28, 0));
+  pushBox(list, hm, 8, 8, 8, o.hair || '#3f2d1f');
+  pushBox(list, m4mul(hm, m4trans(0, -0.7, 4.02)), 7.2, 6.2, 0.4, skin);
+  pushBox(list, m4mul(hm, m4trans(-2, 0.5, 4.3)), 1.3, 1.3, 0.3, '#2a2a33');
+  pushBox(list, m4mul(hm, m4trans(2, 0.5, 4.3)), 1.3, 1.3, 0.3, '#2a2a33');
+  pushBox(list, m4mul(hm, m4trans(0, -2.3, 4.3)), 2.6, 0.8, 0.3, '#8a4b3a');
+
+  if (o.weapon) {
+    var wm = m4mul(armR, m4trans(0, -11, 0));
+    wm = m4mul(wm, m4rotX(0.22));
+    pushBox(list, m4mul(wm, m4trans(0, -1.4, 0)), 1.2, 3.2, 1.2, '#3a2b1e');
+    pushBox(list, m4mul(wm, m4trans(0, -3.6, 0)), 5.4, 1.3, 1.5, shade(o.weapon, 0.78));
+    pushBox(list, m4mul(wm, m4trans(0, -11.4, 0)), 1.9, 14.4, 0.65, o.weapon);
+    pushBox(list, m4mul(wm, m4trans(0, -18.9, 0)), 1.2, 1.8, 0.5, shade(o.weapon, 1.18));
+  }
+  return armR;
+}
+
 /* ---------- templates ---------- */
 
 var TEMPLATES = [
@@ -727,6 +848,149 @@ var TEMPLATES = [
         pixelText(c, String(p.subtitle).toUpperCase(), 960, 612, 46, p.accent, { align: 'center' });
         c.restore();
       }
+
+      c.restore();
+    }
+  },
+
+  /* 6. Cinematic player attack ------------------------------------------ */
+  {
+    id: 'attack',
+    name: 'Player Attack',
+    group: '3D',
+    duration: 5,
+    fields: [
+      { key: 'bgText', label: 'Background text', type: 'text', value: 'COMBAT' },
+      { key: 'hitText', label: 'Hit text', type: 'text', value: 'CRITICAL' },
+      { key: 'leftShirt', label: 'Left player colour', type: 'color', value: '#2f6fd0' },
+      { key: 'rightShirt', label: 'Right player colour', type: 'color', value: '#c0392b' },
+      { key: 'accent', label: 'Impact colour', type: 'color', value: '#ff3b3b' }
+    ],
+    draw: function (c, t, p, dur) {
+      var o = 1 - E.inCubic(seg(t, dur - 0.55, dur));
+      if (o <= 0) return;
+      var HIT = 2.05;
+      var shake = Math.max(0, 1 - seg(t, HIT, HIT + 0.5)) * 13;
+      var sx = Math.sin(t * 121) * shake;
+      var sy = Math.cos(t * 97) * shake;
+      var k = 15, ground = 842, cx = 960;
+
+      c.save();
+      c.globalAlpha = o;
+      c.translate(sx, sy);
+
+      c.save();
+      var bgIn = E.outCubic(seg(t, 0.05, 1.1));
+      c.globalAlpha = o * 0.15 * bgIn;
+      pixelText(c, String(p.bgText).toUpperCase(), 960, 250, 220, '#ffffff', { align: 'center' });
+      c.restore();
+
+      var lunge = E.outCubic(seg(t, 1.55, HIT)) - 0.85 * E.outCubic(seg(t, HIT + 0.1, HIT + 0.9));
+      var swing = E.outCubic(seg(t, 1.6, HIT));
+      var recoil = E.outCubic(seg(t, HIT, HIT + 0.4)) - 0.7 * E.outCubic(seg(t, HIT + 0.5, HIT + 1.2));
+      var drop = (1 - bgIn) * 70;
+
+      var faces = [];
+      pushCharacter(faces, {
+        x: -13 - 3.4 * recoil, y: drop, z: -1.5, yaw: 0.95,
+        shirt: p.leftShirt, hair: '#2b2118', pants: '#232332',
+        armL: -0.3 - 1 * recoil, armR: 0.35,
+        legL: 0.2, legR: -0.16, tilt: 0.24 * recoil,
+        weapon: '#cfd6e4'
+      });
+      pushCharacter(faces, {
+        x: 13 - 4 * lunge, y: drop, z: 1.5, yaw: -0.95,
+        shirt: p.rightShirt, hair: '#3a2418', pants: '#232332',
+        armL: 0.3,
+        armR: 0.55 - 1.95 * swing + 1.05 * E.outCubic(seg(t, HIT + 0.35, HIT + 1.2)),
+        legL: -0.22 + 0.4 * lunge, legR: 0.2 - 0.34 * lunge,
+        tilt: -0.14 * lunge,
+        weapon: '#ffd24a'
+      });
+
+      c.save();
+      c.globalAlpha = o * 0.55;
+      c.fillStyle = '#000000';
+      var feetL = { x: cx + (-13 - 3.4 * recoil) * k, y: ground + 4 };
+      var feetR = { x: cx + (13 - 4 * lunge) * k, y: ground + 4 };
+      c.beginPath(); c.ellipse(feetL.x, feetL.y, 78, 17, 0, 0, 7); c.fill();
+      c.beginPath(); c.ellipse(feetR.x, feetR.y, 78, 17, 0, 0, 7); c.fill();
+      c.restore();
+
+      faces.sort(function (a, b) { return a.depth - b.depth; });
+      for (var i = 0; i < faces.length; i++) {
+        var f = faces[i];
+        c.beginPath();
+        c.moveTo(cx + f.pts[0][0] * k, ground - f.pts[0][1] * k);
+        for (var j = 1; j < 4; j++) c.lineTo(cx + f.pts[j][0] * k, ground - f.pts[j][1] * k);
+        c.closePath();
+        c.fillStyle = f.col;
+        c.fill();
+        c.strokeStyle = f.col;
+        c.lineWidth = 1;
+        c.stroke();
+      }
+
+      var fg = c.createLinearGradient(0, 660, 0, 1080);
+      fg.addColorStop(0, 'rgba(6,8,12,0)');
+      fg.addColorStop(1, 'rgba(4,6,9,0.9)');
+      c.fillStyle = fg;
+      c.fillRect(0, 660, 1920, 420);
+
+      var ipx = cx, ipy = ground - 19 * k;
+      var imp = seg(t, HIT, HIT + 0.5);
+      if (imp > 0 && imp < 1) {
+        c.save();
+        c.globalAlpha = o * (1 - imp) * (1 - imp);
+        c.strokeStyle = '#ffffff';
+        c.lineWidth = 14 * (1 - imp) + 2;
+        c.beginPath();
+        c.arc(ipx, ipy, 40 + 170 * E.outCubic(imp), 0, 7);
+        c.stroke();
+        var starR = 210 * E.outCubic(imp);
+        var starr = 30 * (1 - imp);
+        c.fillStyle = 'rgba(255,255,255,' + (0.9 * (1 - imp)).toFixed(3) + ')';
+        c.beginPath();
+        for (var sp = 0; sp < 8; sp++) {
+          var ang = sp * Math.PI / 4 - Math.PI / 2;
+          var rad = sp % 2 === 0 ? starR : starr;
+          var px2 = ipx + Math.cos(ang) * rad;
+          var py2 = ipy + Math.sin(ang) * rad * 0.85;
+          if (sp) c.lineTo(px2, py2); else c.moveTo(px2, py2);
+        }
+        c.closePath();
+        c.fill();
+        c.restore();
+
+        c.save();
+        c.globalAlpha = o * (1 - imp);
+        for (var s2 = 0; s2 < 20; s2++) {
+          var a = s2 * 0.314;
+          var r = 50 + 330 * E.outCubic(imp);
+          c.fillStyle = s2 % 3 === 0 ? '#ffffff' : p.accent;
+          c.fillRect(ipx + Math.cos(a) * r, ipy + Math.sin(a) * r * 0.72, 12, 12);
+        }
+        c.restore();
+      }
+
+      var ht = seg(t, HIT - 0.02, HIT + 0.14);
+      if (ht > 0) {
+        var sc = E.outBack(ht, 2.6);
+        c.save();
+        c.globalAlpha = o * (1 - seg(t, HIT + 1, HIT + 1.6));
+        c.translate(960, 150);
+        c.scale(sc, sc);
+        pixelText(c, String(p.hitText).toUpperCase(), 0, -55, 110, '#ffffff', {
+          align: 'center', shadow: true, shadowX: 5, shadowY: 6, shadowColor: shade(p.accent, 0.6)
+        });
+        c.restore();
+      }
+
+      var vg = c.createRadialGradient(960, 540, 380, 960, 540, 1150);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, 'rgba(0,0,0,0.72)');
+      c.fillStyle = vg;
+      c.fillRect(0, 0, 1920, 1080);
 
       c.restore();
     }
