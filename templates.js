@@ -1,4 +1,4 @@
-/* Animation templates.
+/* Animation templates, Minecraft / YouTube gaming style.
    Every template draws on a fixed 1920 x 1080 stage. The app fits and centres
    that stage inside any output size, so one template works in 16:9, 9:16 and 1:1.
    A template is: { id, name, group, duration, fields[], draw(ctx, t, params, duration) }
@@ -7,7 +7,7 @@
 var STAGE_W = 1920;
 var STAGE_H = 1080;
 
-/* ---------- helpers ---------- */
+/* ---------- core helpers ---------- */
 
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 function lerp(a, b, t) { return a + (b - a) * t; }
@@ -48,22 +48,7 @@ function rr(c, x, y, w, h, r) {
   c.closePath();
 }
 
-function wrapText(c, text, maxW) {
-  var words = String(text || '').split(/\s+/).filter(Boolean);
-  var lines = [];
-  var line = '';
-  for (var i = 0; i < words.length; i++) {
-    var test = line ? line + ' ' + words[i] : words[i];
-    if (line && c.measureText(test).width > maxW) { lines.push(line); line = words[i]; }
-    else line = test;
-  }
-  if (line) lines.push(line);
-  return lines;
-}
-
-function fmtNum(v) {
-  return Math.round(v).toLocaleString('en-US');
-}
+function fmtNum(v) { return Math.round(v).toLocaleString('en-US'); }
 
 function hexA(hex, a) {
   var s = String(hex || '#ffffff').replace('#', '');
@@ -73,632 +58,673 @@ function hexA(hex, a) {
   return 'rgba(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
 }
 
-function drawCover(c, img, x, y, w, h, scale) {
-  var s = scale || 1;
-  var iw = img.naturalWidth || img.width;
-  var ih = img.naturalHeight || img.height;
-  var k = Math.max(w / iw, h / ih) * s;
-  var dw = iw * k;
-  var dh = ih * k;
-  c.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+function shade(hex, k) {
+  var s = String(hex || '#ffffff').replace('#', '');
+  if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+  var n = parseInt(s, 16);
+  if (isNaN(n)) return hex;
+  var r = Math.min(255, Math.round(((n >> 16) & 255) * k));
+  var g = Math.min(255, Math.round(((n >> 8) & 255) * k));
+  var b = Math.min(255, Math.round((n & 255) * k));
+  return 'rgb(' + r + ',' + g + ',' + b + ')';
 }
 
-function bellPath(c, s) {
-  c.beginPath();
-  c.moveTo(-0.95 * s, 0.55 * s);
-  c.bezierCurveTo(-0.9 * s, -0.75 * s, -0.42 * s, -1 * s, 0, -1 * s);
-  c.bezierCurveTo(0.42 * s, -1 * s, 0.9 * s, -0.75 * s, 0.95 * s, 0.55 * s);
-  c.lineTo(1.15 * s, 0.78 * s);
-  c.lineTo(-1.15 * s, 0.78 * s);
-  c.closePath();
-  c.moveTo(-0.26 * s, 0.95 * s);
-  c.arc(0, 0.95 * s, 0.26 * s, Math.PI, 0, true);
-  c.closePath();
+/* ---------- pixel text ---------- */
+
+var PX_CACHE = {};
+
+/* Draws blocky text. The text is rendered small once, then scaled up with
+   smoothing off, so it gets hard pixel edges like a game font. */
+function pixelText(c, text, x, y, height, color, o) {
+  o = o || {};
+  text = String(text);
+  var res = 16;
+  var scale = Math.max(1, Math.round(height / res));
+  var font = o.font || "Consolas, 'Courier New', monospace";
+  var weight = o.weight || 700;
+  var key = color + '|' + text + '|' + scale + '|' + font + '|' + weight;
+  var img = PX_CACHE[key];
+
+  if (!img) {
+    var meas = document.createElement('canvas').getContext('2d');
+    meas.font = weight + ' ' + res + 'px ' + font;
+    var w = Math.ceil(meas.measureText(text).width) + 6;
+    img = document.createElement('canvas');
+    img.width = Math.max(1, w);
+    img.height = res + 8;
+    var g = img.getContext('2d');
+    g.font = weight + ' ' + res + 'px ' + font;
+    g.fillStyle = color;
+    g.textBaseline = 'top';
+    g.fillText(text, 3, 3);
+    PX_CACHE[key] = img;
+  }
+
+  var dw = img.width * scale;
+  var dh = img.height * scale;
+  var dx = x - (o.align === 'center' ? dw / 2 : o.align === 'right' ? dw : 0);
+  var dy = y - (o.baseline === 'middle' ? dh / 2 : 0);
+  var baseAlpha = c.globalAlpha;
+  var smooth = c.imageSmoothingEnabled;
+  c.imageSmoothingEnabled = false;
+
+  if (o.shadow) {
+    c.globalAlpha = baseAlpha * (o.shadowAlpha === undefined ? 0.55 : o.shadowAlpha);
+    pixelText(c, text, x + (o.shadowX === undefined ? 3 : o.shadowX),
+      y + (o.shadowY === undefined ? 4 : o.shadowY), height,
+      o.shadowColor || '#05050a', { align: o.align, baseline: o.baseline, font: font, weight: weight });
+    c.globalAlpha = baseAlpha;
+  }
+
+  c.drawImage(img, dx, dy, dw, dh);
+  c.imageSmoothingEnabled = smooth;
+  return { w: dw, h: dh };
 }
 
-function cursorPath(c, s) {
-  c.beginPath();
-  c.moveTo(0, 0);
-  c.lineTo(0, 1.05 * s);
-  c.lineTo(0.26 * s, 0.8 * s);
-  c.lineTo(0.46 * s, 1.25 * s);
-  c.lineTo(0.66 * s, 1.15 * s);
-  c.lineTo(0.46 * s, 0.72 * s);
-  c.lineTo(0.8 * s, 0.72 * s);
-  c.closePath();
+function pixelWidth(text, height, o) {
+  o = o || {};
+  var res = 16;
+  var scale = Math.max(1, Math.round(height / res));
+  var font = o.font || "Consolas, 'Courier New', monospace";
+  var weight = o.weight || 700;
+  var meas = document.createElement('canvas').getContext('2d');
+  meas.font = weight + ' ' + res + 'px ' + font;
+  return (Math.ceil(meas.measureText(String(text)).width) + 6) * scale;
 }
 
-/* ---------- shared field sets ---------- */
+/* ---------- Minecraft looking parts ---------- */
+
+/* Beveled GUI panel: hard edges, no rounding. */
+function mcPanel(c, x, y, w, h, fill, edge) {
+  c.fillStyle = fill || 'rgba(10,12,14,0.9)';
+  c.fillRect(x, y, w, h);
+
+  c.fillStyle = edge || 'rgba(0,0,0,0.92)';
+  c.fillRect(x, y, w, 4);
+  c.fillRect(x, y + h - 4, w, 4);
+  c.fillRect(x, y, 4, h);
+  c.fillRect(x + w - 4, y, 4, h);
+
+  c.fillStyle = 'rgba(255,255,255,0.14)';
+  c.fillRect(x + 4, y + 4, w - 8, 2);
+  c.fillRect(x + 4, y + 4, 2, h - 8);
+
+  c.fillStyle = 'rgba(0,0,0,0.45)';
+  c.fillRect(x + 4, y + h - 6, w - 8, 2);
+  c.fillRect(x + w - 6, y + 4, 2, h - 8);
+}
+
+/* Segmented bar, like a game HUD bar. */
+function pixelBar(c, x, y, w, h, p, color) {
+  c.fillStyle = 'rgba(0,0,0,0.6)';
+  c.fillRect(x, y, w, h);
+
+  var fw = Math.max(0, w * clamp(p, 0, 1));
+  c.fillStyle = color;
+  c.fillRect(x, y, fw, h);
+
+  c.fillStyle = 'rgba(255,255,255,0.22)';
+  c.fillRect(x, y, fw, Math.max(2, h * 0.28));
+
+  c.fillStyle = 'rgba(0,0,0,0.35)';
+  for (var i = 1; i < 24; i++) c.fillRect(x + (w / 24) * i, y, 2, h);
+
+  c.strokeStyle = 'rgba(255,255,255,0.3)';
+  c.lineWidth = 2;
+  c.strokeRect(x + 1, y + 1, w - 2, h - 2);
+}
+
+/* Thick pixel square, used for icons and particles. */
+function pxBlock(c, x, y, s, color, inset) {
+  c.fillStyle = color;
+  c.fillRect(x, y, s, s);
+  if (inset) {
+    c.fillStyle = 'rgba(255,255,255,0.25)';
+    c.fillRect(x, y, s, Math.max(2, s * 0.18));
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    c.fillRect(x, y + s - Math.max(2, s * 0.18), s, Math.max(2, s * 0.18));
+  }
+}
+
+/* 8 x 8 pixel player face. */
+function pixelFace(c, x, y, size, skin, hair) {
+  var grid = [
+    'HHHHHHHH',
+    'HHHHHHHH',
+    'HHSSSSHH',
+    'HSSSSSSH',
+    'SESSSSES',
+    'SSSSSSSS',
+    'SSMMMMSS',
+    'SSSSSSSS'
+  ];
+  var cell = size / 8;
+  var col = {
+    H: hair || '#3f2d1f',
+    S: skin || '#d9a06b',
+    E: '#2a2a33',
+    M: '#8a4b3a'
+  };
+  for (var ry = 0; ry < 8; ry++) {
+    for (var rx = 0; rx < 8; rx++) {
+      var ch = grid[ry][rx];
+      c.fillStyle = col[ch] || col.S;
+      c.fillRect(x + rx * cell, y + ry * cell, Math.ceil(cell), Math.ceil(cell));
+    }
+  }
+}
+
+var BLOCKS = {
+  grass: { top: '#6ABE30', side: '#8B5A2B', bottom: '#6B4423' },
+  diamond: { top: '#7BE3E8', side: '#4FC3CE', bottom: '#3AA6B0' },
+  gold: { top: '#FFD95A', side: '#E8B52A', bottom: '#C99A18' },
+  redstone: { top: '#F05A5A', side: '#C7323C', bottom: '#9E2530' },
+  amethyst: { top: '#C08BFF', side: '#9B5CF0', bottom: '#7B42C9' },
+  emerald: { top: '#5BE08B', side: '#2FB866', bottom: '#219350' }
+};
+
+/* Real 3D cube: 8 points, rotated, only the faces that look at the camera. */
+function drawCube(c, cx, cy, size, rotY, rotX, style) {
+  var V = [
+    [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+    [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]
+  ];
+  var cyA = Math.cos(rotY), syA = Math.sin(rotY);
+  var cxA = Math.cos(rotX), sxA = Math.sin(rotX);
+
+  function rot(v) {
+    var x1 = v[0] * cyA + v[2] * syA;
+    var z1 = -v[0] * syA + v[2] * cyA;
+    var y1 = v[1] * cxA - z1 * sxA;
+    var z2 = v[1] * sxA + z1 * cxA;
+    return [x1, y1, z2];
+  }
+
+  var P = [];
+  for (var i = 0; i < V.length; i++) P.push(rot(V[i]));
+
+  var faces = [
+    { i: [4, 5, 6, 7], n: [0, 0, 1], col: style.side },
+    { i: [1, 0, 3, 2], n: [0, 0, -1], col: shade(style.side, 0.82) },
+    { i: [5, 1, 2, 6], n: [1, 0, 0], col: shade(style.side, 0.9) },
+    { i: [0, 4, 7, 3], n: [-1, 0, 0], col: shade(style.side, 0.72) },
+    { i: [3, 7, 6, 2], n: [0, 1, 0], col: style.top },
+    { i: [0, 1, 5, 4], n: [0, -1, 0], col: style.bottom }
+  ];
+
+  var list = [];
+  for (var f = 0; f < faces.length; f++) {
+    var n = rot(faces[f].n);
+    if (n[2] <= 0.001) continue;
+    var pts = [];
+    var depth = 0;
+    for (var j = 0; j < 4; j++) {
+      var q = P[faces[f].i[j]];
+      pts.push([cx + q[0] * size, cy - q[1] * size]);
+      depth += q[2];
+    }
+    list.push({ pts: pts, col: faces[f].col, depth: depth / 4 });
+  }
+
+  list.sort(function (a, b) { return a.depth - b.depth; });
+
+  for (var k = 0; k < list.length; k++) {
+    var it = list[k];
+    c.beginPath();
+    c.moveTo(it.pts[0][0], it.pts[0][1]);
+    for (var m = 1; m < 4; m++) c.lineTo(it.pts[m][0], it.pts[m][1]);
+    c.closePath();
+    c.fillStyle = it.col;
+    c.fill();
+    c.strokeStyle = it.col;
+    c.lineWidth = 1.5;
+    c.stroke();
+  }
+}
+
+function sparkles(c, cx, cy, radius, t, color, count) {
+  for (var i = 0; i < (count || 14); i++) {
+    var a = i * 2.399;
+    var r = radius * (0.55 + ((i * 37) % 45) / 100);
+    var x = cx + Math.cos(a + t * 0.25) * r;
+    var y = cy + Math.sin(a + t * 0.25) * r * 0.6;
+    var tw = 0.5 + 0.5 * Math.sin(t * 3 + i);
+    var s = 4 + (i % 3) * 4;
+    c.globalAlpha = 0.25 + 0.6 * tw;
+    c.fillStyle = color;
+    c.fillRect(x, y, s, s);
+  }
+  c.globalAlpha = 1;
+}
+
+/* ---------- shared fields ---------- */
 
 var FONTS = [
   { label: 'Segoe UI', value: "'Segoe UI', system-ui, sans-serif" },
   { label: 'System UI', value: "system-ui, -apple-system, 'Segoe UI', sans-serif" },
   { label: 'Arial Black', value: "'Arial Black', 'Segoe UI', sans-serif" },
   { label: 'Impact', value: "Impact, 'Arial Black', sans-serif" },
-  { label: 'Trebuchet', value: "'Trebuchet MS', 'Segoe UI', sans-serif" },
   { label: 'Georgia', value: "Georgia, 'Times New Roman', serif" },
   { label: 'Consolas', value: "Consolas, 'Courier New', monospace" }
 ];
 
-var F_ACCENT = { key: 'accent', label: 'Accent colour', type: 'color', value: '#7c5cff' };
-var F_TEXT = { key: 'textColor', label: 'Text colour', type: 'color', value: '#ffffff' };
-var F_SUB = { key: 'subColor', label: 'Second text colour', type: 'color', value: '#a5a5bb' };
-var F_FONT = { key: 'font', label: 'Font', type: 'font', value: FONTS[0].value };
+var F_ACCENT = { key: 'accent', label: 'Accent colour', type: 'color', value: '#3ddc84' };
 
 /* ---------- templates ---------- */
 
 var TEMPLATES = [
 
-  /* 1. Lower third ------------------------------------------------------ */
+  /* 1. Channel stats panel ---------------------------------------------- */
   {
-    id: 'lowerthird',
-    name: 'Lower Third',
-    group: 'Titles',
-    duration: 4,
+    id: 'statspanel',
+    name: 'Stats Panel',
+    group: 'Minecraft',
+    duration: 5,
     fields: [
-      { key: 'name', label: 'Name', type: 'text', value: 'Alex Carter' },
-      { key: 'role', label: 'Role or channel', type: 'text', value: 'Editor' },
-      F_ACCENT, F_TEXT, F_SUB, F_FONT
+      { key: 'title', label: 'Panel title', type: 'text', value: 'CHANNEL STATS' },
+      { key: 'l1', label: 'Row 1 label', type: 'text', value: 'SUBSCRIBERS' },
+      { key: 'v1', label: 'Row 1 value', type: 'number', value: 128400 },
+      { key: 'p1', label: 'Row 1 bar %', type: 'number', value: 72 },
+      { key: 'l2', label: 'Row 2 label', type: 'text', value: 'WATCH TIME' },
+      { key: 'v2', label: 'Row 2 value', type: 'number', value: 84200 },
+      { key: 'p2', label: 'Row 2 bar %', type: 'number', value: 58 },
+      { key: 'l3', label: 'Row 3 label', type: 'text', value: 'TOTAL VIEWS' },
+      { key: 'v3', label: 'Row 3 value', type: 'number', value: 1240000 },
+      { key: 'p3', label: 'Row 3 bar %', type: 'number', value: 91 },
+      { key: 'note', label: 'Footer note', type: 'text', value: '+12% THIS MONTH' },
+      F_ACCENT
     ],
     draw: function (c, t, p, dur) {
       var o = 1 - E.inCubic(seg(t, dur - 0.6, dur));
       if (o <= 0) return;
-      var a1 = E.outCubic(seg(t, 0.05, 0.5));
-      var a2 = E.outCubic(seg(t, 0.16, 0.7));
-      var a3 = E.outCubic(seg(t, 0.3, 0.86));
-      var x = 180;
-      var yb = 960;
-
-      c.save();
-      c.globalAlpha = o;
-      c.translate(-70 * (1 - o), 0);
-
-      c.save();
-      c.shadowColor = 'rgba(0,0,0,.45)';
-      c.shadowBlur = 40;
-      c.shadowOffsetY = 8;
-      c.fillStyle = p.accent;
-      var barH = 150 * a1;
-      rr(c, x, yb - 10 - barH, 12, barH, 6);
-      c.fill();
-      c.restore();
-
-      c.save();
-      c.shadowColor = 'rgba(0,0,0,.55)';
-      c.shadowBlur = 30;
-      c.shadowOffsetY = 4;
-      setFont(c, 88, 800, p.font);
-      c.fillStyle = p.textColor;
-      c.textAlign = 'left';
-      c.textBaseline = 'alphabetic';
-      c.globalAlpha = o * a2;
-      c.translate(-46 * (1 - a2), 0);
-      c.fillText(p.name, x + 56, yb - 80);
-      c.restore();
-
-      c.save();
-      ls(c, '6px');
-      setFont(c, 38, 600, p.font);
-      c.fillStyle = p.subColor;
-      c.textAlign = 'left';
-      c.textBaseline = 'alphabetic';
-      c.globalAlpha = o * a3;
-      c.translate(-26 * (1 - a3), 0);
-      c.fillText(String(p.role || '').toUpperCase(), x + 58, yb - 14);
-      c.restore();
-
-      c.restore();
-    }
-  },
-
-  /* 2. Number counter --------------------------------------------------- */
-  {
-    id: 'counter',
-    name: 'Number Counter',
-    group: 'Data',
-    duration: 4,
-    fields: [
-      { key: 'value', label: 'Number', type: 'number', value: 128000 },
-      { key: 'prefix', label: 'Prefix', type: 'text', value: '' },
-      { key: 'suffix', label: 'Suffix', type: 'text', value: '+' },
-      { key: 'label', label: 'Label', type: 'text', value: 'Subscribers' },
-      F_ACCENT, F_TEXT, F_SUB, F_FONT
-    ],
-    draw: function (c, t, p, dur) {
-      var o = 1 - E.inCubic(seg(t, dur - 0.55, dur));
-      if (o <= 0) return;
-      var cont = E.outExpo(seg(t, 0.08, 1.15));
-      var val = Math.max(0, Number(p.value) || 0) * cont;
-      var numTxt = fmtNum(val);
-      var suf = String(p.suffix || '');
-      var pre = String(p.prefix || '');
-      var cx = 960;
-      var cy = 500;
-      var numSize = 230;
-
-      setFont(c, numSize, 900, p.font);
-      var wNum = c.measureText(numTxt).width;
-      var wPre = 0, wSuf = 0;
-      if (pre) { setFont(c, numSize * 0.5, 800, p.font); wPre = c.measureText(pre).width + 16; }
-      if (suf) { setFont(c, numSize * 0.4, 800, p.font); wSuf = c.measureText(suf).width + 12; }
-      var total = wPre + wNum + wSuf;
-
-      c.save();
-      c.globalAlpha = o;
-      c.translate(0, -26 * (1 - o));
-      c.textBaseline = 'alphabetic';
-      c.textAlign = 'left';
-
-      var base = cy + numSize * 0.34;
-      var x = cx - total / 2;
-
-      if (pre) {
-        setFont(c, numSize * 0.5, 800, p.font);
-        c.fillStyle = p.subColor;
-        c.fillText(pre, x, base);
-        x += wPre;
-      }
-
-      c.save();
-      setFont(c, numSize, 900, p.font);
-      c.fillStyle = p.textColor;
-      c.shadowColor = 'rgba(0,0,0,.45)';
-      c.shadowBlur = 34;
-      c.shadowOffsetY = 8;
-      c.translate(x, base);
-      var sc = 0.94 + 0.06 * cont;
-      c.scale(sc, sc);
-      c.fillText(numTxt, 0, 0);
-      c.restore();
-      x += wNum;
-
-      if (suf) {
-        setFont(c, numSize * 0.4, 800, p.font);
-        c.fillStyle = p.accent;
-        c.fillText(suf, x, base - numSize * 0.04);
-      }
-
-      var uw = 340 * E.outCubic(seg(t, 0.45, 1.1));
-      if (uw > 2) {
-        c.fillStyle = p.accent;
-        rr(c, cx - uw / 2, cy + numSize * 0.52, uw, 10, 5);
-        c.fill();
-      }
-
-      var la = E.outCubic(seg(t, 0.55, 1.15));
-      if (la > 0) {
-        c.save();
-        ls(c, '8px');
-        setFont(c, 44, 700, p.font);
-        c.fillStyle = p.subColor;
-        c.textAlign = 'center';
-        c.globalAlpha = o * la;
-        c.fillText(String(p.label || '').toUpperCase(), cx, cy + numSize * 0.52 + 112);
-        c.restore();
-      }
-
-      c.restore();
-    }
-  },
-
-  /* 3. Kinetic title ---------------------------------------------------- */
-  {
-    id: 'title',
-    name: 'Kinetic Title',
-    group: 'Titles',
-    duration: 4,
-    fields: [
-      { key: 'title', label: 'Title', type: 'textarea', value: 'I built this in one afternoon' },
-      { key: 'highlight', label: 'Highlight word', type: 'text', value: 'afternoon' },
-      F_ACCENT, F_TEXT, F_FONT
-    ],
-    draw: function (c, t, p, dur) {
-      var o = 1 - E.inCubic(seg(t, dur - 0.55, dur));
-      if (o <= 0) return;
-
-      var maxW = 1520;
-      var sizes = [118, 106, 94, 84, 74, 64, 56];
-      var size = sizes[0];
-      var lines = [];
-      for (var i = 0; i < sizes.length; i++) {
-        size = sizes[i];
-        setFont(c, size, 900, p.font);
-        lines = wrapText(c, p.title, maxW);
-        if (lines.length <= 3) break;
-      }
-
-      var totalH = lines.length * size * 1.12;
-      var y = 540 - totalH / 2 + size * 0.8;
-      var hl = String(p.highlight || '').trim().toLowerCase();
-      var idx = 0;
-
-      c.save();
-      c.globalAlpha = o;
-      c.translate(0, -44 * (1 - o));
-
-      for (var li = 0; li < lines.length; li++) {
-        setFont(c, size, 900, p.font);
-        var words = lines[li].split(' ');
-        var spaceW = c.measureText(' ').width;
-        var widths = [];
-        var lineW = 0;
-        for (var wi = 0; wi < words.length; wi++) {
-          var ww = c.measureText(words[wi]).width;
-          widths.push(ww);
-          lineW += ww;
-        }
-        lineW += spaceW * (words.length - 1);
-
-        var x = 960 - lineW / 2;
-        for (var k = 0; k < words.length; k++) {
-          var pl = seg(t, 0.12 + idx * 0.09, 0.12 + idx * 0.09 + 0.55);
-          if (pl > 0) {
-            var e = E.outBack(pl, 1.5);
-            c.save();
-            c.globalAlpha = Math.min(1, pl * 1.8) * o;
-            c.translate(x + widths[k] / 2, y + (1 - e) * 56);
-            var s2 = 0.86 + 0.14 * e;
-            c.scale(s2, s2);
-            var clean = words[k].replace(/[^A-Za-z0-9]/g, '').toLowerCase();
-            var isHl = hl && clean === hl.replace(/[^A-Za-z0-9]/g, '');
-            c.fillStyle = isHl ? p.accent : p.textColor;
-            c.textAlign = 'center';
-            c.textBaseline = 'alphabetic';
-            c.shadowColor = 'rgba(0,0,0,.4)';
-            c.shadowBlur = 26;
-            c.shadowOffsetY = 6;
-            c.fillText(words[k], 0, 0);
-            c.restore();
-          }
-          x += widths[k] + spaceW;
-          idx++;
-        }
-        y += size * 1.12;
-      }
-
-      c.restore();
-    }
-  },
-
-  /* 4. Subscribe reminder ----------------------------------------------- */
-  {
-    id: 'subscribe',
-    name: 'Subscribe Reminder',
-    group: 'Social',
-    duration: 3.5,
-    fields: [
-      { key: 'label', label: 'Button text', type: 'text', value: 'Subscribe' },
-      { key: 'accent', label: 'Button colour', type: 'color', value: '#ff2d55' },
-      { key: 'accent2', label: 'Button colour 2', type: 'color', value: '#ff6a3d' },
-      { key: 'btnText', label: 'Button text colour', type: 'color', value: '#ffffff' },
-      F_FONT
-    ],
-    draw: function (c, t, p, dur) {
-      var o = 1 - E.inCubic(seg(t, dur - 0.5, dur));
-      if (o <= 0) return;
-      var inA = E.outBack(seg(t, 0.04, 0.66), 1.6);
-      var cx = 960, cy = 520, bw = 580, bh = 148;
-      var bx = cx - bw / 2, by = cy - bh / 2;
-      var clickT = 1.2;
-      var clicked = seg(t, clickT, clickT + 0.22);
-      var press = 1 - 0.045 * Math.sin(Math.PI * clicked);
-
-      c.save();
-      c.globalAlpha = o;
-      c.translate(0, 26 * (1 - inA));
-
-      if (clicked > 0.01) {
-        var rp = E.outCubic(seg(t, clickT, clickT + 0.75));
-        if (rp < 1) {
-          c.save();
-          c.globalAlpha = o * (1 - rp) * 0.85;
-          c.strokeStyle = p.btnText || '#ffffff';
-          c.lineWidth = 5 + 10 * rp;
-          rr(c, bx - 20 * rp, by - 20 * rp, bw + 40 * rp, bh + 40 * rp, bh / 2 + 20 * rp);
-          c.stroke();
-          c.restore();
-        }
-      }
-
-      c.save();
-      c.translate(cx, cy);
-      c.scale(inA * press, inA * press);
-      c.translate(-cx, -cy);
-
-      c.save();
-      c.shadowColor = 'rgba(0,0,0,.45)';
-      c.shadowBlur = 44;
-      c.shadowOffsetY = 16;
-      var g = c.createLinearGradient(bx, by, bx + bw, by + bh);
-      g.addColorStop(0, p.accent);
-      g.addColorStop(1, p.accent2 || p.accent);
-      c.fillStyle = g;
-      rr(c, bx, by, bw, bh, bh / 2);
-      c.fill();
-      c.restore();
-
-      var bs = bh * 0.29;
-      var swing = -0.42 * Math.sin(Math.PI * seg(t, clickT, clickT + 0.55)) * (1 - seg(t, clickT + 0.3, clickT + 0.7));
-      c.save();
-      c.translate(bx + 70 + bs, cy - 4);
-      c.rotate(swing);
-      c.fillStyle = p.btnText || '#ffffff';
-      bellPath(c, bs);
-      c.fill();
-      c.restore();
-
-      c.save();
-      ls(c, '3px');
-      setFont(c, 48, 800, p.font);
-      c.fillStyle = p.btnText || '#ffffff';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(String(p.label || 'Subscribe').toUpperCase(), cx + 78, cy + 3);
-      c.restore();
-
-      c.restore();
-
-      var ca = E.outCubic(seg(t, 0.3, clickT));
-      var px = lerp(cx + 330, cx + 176, ca);
-      var py = lerp(cy + 230, cy + 74, ca);
-      var fadeCursor = seg(t, clickT + 0.7, dur - 0.4);
-      var dip = 1 - 0.1 * Math.sin(Math.PI * seg(t, clickT - 0.04, clickT + 0.14));
-
-      c.save();
-      c.globalAlpha = o * (1 - fadeCursor);
-      c.translate(px, py);
-      c.scale(dip, dip);
-      c.fillStyle = '#ffffff';
-      c.strokeStyle = 'rgba(0,0,0,.55)';
-      c.lineWidth = 3;
-      c.lineJoin = 'round';
-      cursorPath(c, 62);
-      c.fill();
-      c.stroke();
-      c.restore();
-
-      c.restore();
-    }
-  },
-
-  /* 5. Bar chart card --------------------------------------------------- */
-  {
-    id: 'statcard',
-    name: 'Bar Chart Card',
-    group: 'Data',
-    duration: 4.5,
-    fields: [
-      { key: 'title', label: 'Card title', type: 'text', value: 'Views this month' },
-      { key: 'l1', label: 'Label 1', type: 'text', value: 'Shorts' },
-      { key: 'v1', label: 'Value 1', type: 'number', value: 820 },
-      { key: 'l2', label: 'Label 2', type: 'text', value: 'Long form' },
-      { key: 'v2', label: 'Value 2', type: 'number', value: 1460 },
-      { key: 'l3', label: 'Label 3', type: 'text', value: 'Live' },
-      { key: 'v3', label: 'Value 3', type: 'number', value: 380 },
-      { key: 'unit', label: 'Unit after value', type: 'text', value: 'K' },
-      F_ACCENT, F_TEXT, F_SUB, F_FONT
-    ],
-    draw: function (c, t, p, dur) {
-      var o = 1 - E.inCubic(seg(t, dur - 0.5, dur));
-      if (o <= 0) return;
-      var inA = E.outCubic(seg(t, 0.05, 0.6));
-      var cw = 1240, ch = 640, cx = 960, cy = 520;
-      var x = cx - cw / 2, y = cy - ch / 2;
-
-      c.save();
-      c.globalAlpha = o;
-      c.translate(0, 26 * (1 - inA));
-
-      c.save();
-      c.shadowColor = 'rgba(0,0,0,.5)';
-      c.shadowBlur = 60;
-      c.shadowOffsetY = 24;
-      c.fillStyle = 'rgba(255,255,255,0.06)';
-      rr(c, x, y, cw, ch, 44);
-      c.fill();
-      c.restore();
-
-      c.strokeStyle = 'rgba(255,255,255,0.10)';
-      c.lineWidth = 2;
-      rr(c, x, y, cw, ch, 44);
-      c.stroke();
-
-      c.save();
-      ls(c, '3px');
-      setFont(c, 40, 700, p.font);
-      c.fillStyle = p.subColor;
-      c.globalAlpha = o * inA;
-      c.textAlign = 'left';
-      c.textBaseline = 'alphabetic';
-      c.fillText(String(p.title || '').toUpperCase(), x + 70, y + 100);
-      c.restore();
-
-      var items = [
-        [p.l1, Math.max(0, Number(p.v1) || 0)],
-        [p.l2, Math.max(0, Number(p.v2) || 0)],
-        [p.l3, Math.max(0, Number(p.v3) || 0)]
+      var pop = E.outBack(seg(t, 0.03, 0.55), 1.2);
+      var cx = 960, cy = 540, w = 1180, h = 620;
+      var x = cx - w / 2, y = cy - h / 2;
+      var rows = [
+        [p.l1, p.v1, p.p1], [p.l2, p.v2, p.p2], [p.l3, p.v3, p.p3]
       ];
-      var maxV = Math.max(1, items[0][1], items[1][1], items[2][1]);
-      var bw = 120, gap = 130;
-      var baseY = y + ch - 150;
-      var maxH = ch - 330;
-      var totalW = items.length * bw + (items.length - 1) * gap;
-      var bx = cx - totalW / 2;
-      var unit = String(p.unit || '');
-
-      for (var i = 0; i < items.length; i++) {
-        var pl = E.outQuint(seg(t, 0.3 + i * 0.14, 1.3 + i * 0.14));
-        var h = Math.max(2, (maxH * items[i][1]) / maxV * pl);
-
-        var grad = c.createLinearGradient(0, baseY - h, 0, baseY);
-        grad.addColorStop(0, p.accent);
-        grad.addColorStop(1, hexA(p.accent, 0.22));
-        c.fillStyle = grad;
-        rr(c, bx, baseY - h, bw, h, 20);
-        c.fill();
-
-        c.save();
-        c.globalAlpha = o * Math.min(1, pl * 2.2);
-        setFont(c, 52, 800, p.font);
-        c.fillStyle = p.textColor;
-        c.textAlign = 'center';
-        c.textBaseline = 'alphabetic';
-        c.fillText(fmtNum(items[i][1] * pl) + unit, bx + bw / 2, baseY - h - 30);
-
-        setFont(c, 32, 600, p.font);
-        c.fillStyle = p.subColor;
-        c.fillText(String(items[i][0] || '').toUpperCase(), bx + bw / 2, baseY + 58);
-        c.restore();
-
-        bx += bw + gap;
-      }
-
-      c.restore();
-    }
-  },
-
-  /* 6. Image card ------------------------------------------------------- */
-  {
-    id: 'imagecard',
-    name: 'Image Card',
-    group: 'Cards',
-    duration: 4,
-    fields: [
-      { key: 'image', label: 'Image', type: 'image', value: '' },
-      { key: 'caption', label: 'Caption', type: 'text', value: 'Episode 04' },
-      F_ACCENT, F_TEXT, F_FONT
-    ],
-    draw: function (c, t, p, dur) {
-      var o = 1 - E.inCubic(seg(t, dur - 0.55, dur));
-      if (o <= 0) return;
-      var cw = 1180, ch = 680, cx = 960, cy = 500;
-      var x = cx - cw / 2, y = cy - ch / 2;
-      var reveal = E.inOutCubic(seg(t, 0.06, 0.95));
-      var img = window.ASSETS && window.ASSETS[p.image];
 
       c.save();
       c.globalAlpha = o;
-      c.translate(cx, cy);
-      var shrink = 1 - 0.02 * (1 - o);
-      c.scale(shrink, shrink);
+
+      c.save();
+      var s = 0.93 + 0.07 * Math.min(1, Math.max(0, pop));
+      c.translate(cx, cy + 20 * (1 - Math.min(1, pop)));
+      c.scale(s, s);
       c.translate(-cx, -cy);
 
       c.save();
-      rr(c, x, y, cw, ch, 36);
-      c.clip();
-      if (!img) {
-        var g = c.createLinearGradient(x, y, x + cw, y + ch);
-        g.addColorStop(0, hexA(p.accent, 0.4));
-        g.addColorStop(1, 'rgba(255,255,255,0.05)');
-        c.fillStyle = g;
-        c.fillRect(x, y, cw, ch);
-        c.fillStyle = 'rgba(255,255,255,0.55)';
-        setFont(c, 38, 600, p.font);
-        c.textAlign = 'center';
-        c.textBaseline = 'middle';
-        c.fillText('Add an image on the right', cx, cy);
-      } else if (reveal > 0) {
+      c.shadowColor = hexA(p.accent, 0.5);
+      c.shadowBlur = 90;
+      mcPanel(c, x, y, w, h, 'rgba(8,10,12,0.9)');
+      c.restore();
+
+      c.fillStyle = hexA(p.accent, 0.16);
+      c.fillRect(x + 4, y + 4, w - 8, 92);
+      c.fillStyle = p.accent;
+      c.fillRect(x + 4, y + 96, w - 8, 5);
+
+      drawCube(c, x + 62, y + 50, 22, t * 0.9, 0.5, BLOCKS.emerald);
+      pixelText(c, p.title, x + 108, y + 26, 46, '#ffffff', { shadow: true });
+
+      for (var i = 0; i < rows.length; i++) {
+        var ry = y + 132 + i * 146;
+        var app = seg(t, 0.3 + i * 0.12, 0.62 + i * 0.12);
+        var grow = E.outExpo(seg(t, 0.45 + i * 0.12, 1.55 + i * 0.12));
+
         c.save();
-        c.beginPath();
-        c.rect(x, y, cw * reveal, ch);
-        c.clip();
-        drawCover(c, img, x, y, cw, ch, 1.06 - 0.06 * reveal);
+        c.globalAlpha = o * E.outCubic(app);
+        c.translate(-40 * (1 - app), 0);
+
+        pxBlock(c, x + 44, ry, 58, hexA(p.accent, 0.22));
+        c.save();
+        c.translate(x + 73, ry + 29);
+        drawCube(c, 0, 0, 17, 0.66 + i * 0.12 + Math.sin(t * 0.9 + i) * 0.18, 0.5, BLOCKS.emerald);
+        c.restore();
+
+        pixelText(c, String(rows[i][0]).toUpperCase(), x + 128, ry + 2, 32, '#d9dbe4');
+
+        pixelBar(c, x + 128, ry + 52, 660, 26, (rows[i][2] / 100) * grow, p.accent);
+
+        var val = Math.max(0, Number(rows[i][1]) || 0) * grow;
+        pixelText(c, fmtNum(val), x + w - 44, ry + 8, 52, '#ffffff', { align: 'right', shadow: true });
+
         c.restore();
       }
 
-      var capA = E.outCubic(seg(t, 0.6, 1.1));
-      if (capA > 0 && p.caption) {
-        var barH = 124;
-        var by2 = y + ch - barH;
-        c.fillStyle = 'rgba(8,8,12,0.82)';
-        c.fillRect(x, by2, cw, barH);
-        c.fillStyle = p.accent;
-        c.fillRect(x, by2, cw * capA, 8);
-        c.globalAlpha = o * capA;
-        setFont(c, 48, 700, p.font);
-        c.fillStyle = p.textColor;
-        c.textAlign = 'left';
-        c.textBaseline = 'middle';
-        c.fillText(p.caption, x + 56, by2 + barH / 2 + 8);
-        c.globalAlpha = o;
-      }
+      c.save();
+      c.globalAlpha = o * E.outCubic(seg(t, 1.1, 1.6));
+      c.fillStyle = hexA(p.accent, 0.16);
+      c.fillRect(x + 44, y + h - 78, pixelWidth(String(p.note).toUpperCase(), 26) + 44, 44);
+      c.fillStyle = p.accent;
+      c.fillRect(x + 44, y + h - 78, 6, 44);
+      pixelText(c, String(p.note).toUpperCase(), x + 68, y + h - 72, 26, p.accent);
       c.restore();
 
-      c.strokeStyle = 'rgba(255,255,255,0.14)';
-      c.lineWidth = 2;
-      rr(c, x, y, cw, ch, 36);
-      c.stroke();
-
+      c.restore();
       c.restore();
     }
   },
 
-  /* 7. Quote card ------------------------------------------------------- */
+  /* 2. Elemental player stats ------------------------------------------- */
   {
-    id: 'quote',
-    name: 'Quote Card',
-    group: 'Cards',
+    id: 'elemental',
+    name: 'Player Stats',
+    group: 'Player',
     duration: 5,
     fields: [
-      { key: 'text', label: 'Quote', type: 'textarea', value: 'The edit is where the story actually happens.' },
-      { key: 'author', label: 'Author', type: 'text', value: 'Alex Carter' },
-      F_ACCENT, F_TEXT, F_SUB, F_FONT
+      { key: 'name', label: 'Player name', type: 'text', value: 'NOVA' },
+      { key: 'element', label: 'Element', type: 'text', value: 'FIRE' },
+      { key: 's1', label: 'Stat 1 label', type: 'text', value: 'POWER' },
+      { key: 's1v', label: 'Stat 1 value', type: 'number', value: 92 },
+      { key: 's2', label: 'Stat 2 label', type: 'text', value: 'DEFENCE' },
+      { key: 's2v', label: 'Stat 2 value', type: 'number', value: 64 },
+      { key: 's3', label: 'Stat 3 label', type: 'text', value: 'SPEED' },
+      { key: 's3v', label: 'Stat 3 value', type: 'number', value: 78 },
+      { key: 'accent', label: 'Element colour', type: 'color', value: '#ff6b2c' }
+    ],
+    draw: function (c, t, p, dur) {
+      var o = 1 - E.inCubic(seg(t, dur - 0.6, dur));
+      if (o <= 0) return;
+      var inA = E.outBack(seg(t, 0.05, 0.7), 1.15);
+      var w = 1280, h = 640, cx = 960, cy = 530;
+      var x = cx - w / 2, y = cy - h / 2;
+      var stats = [[p.s1, p.s1v], [p.s2, p.s2v], [p.s3, p.s3v]];
+
+      c.save();
+      c.globalAlpha = o;
+
+      sparkles(c, x + 190, y + 190, 190, t, p.accent, 12);
+
+      c.save();
+      c.translate(-90 * (1 - Math.min(1, Math.max(0, inA))), 0);
+
+      c.save();
+      c.shadowColor = hexA(p.accent, 0.55);
+      c.shadowBlur = 100;
+      mcPanel(c, x, y, w, h, 'rgba(10,10,14,0.9)');
+      c.restore();
+
+      c.fillStyle = hexA(p.accent, 0.14);
+      c.fillRect(x + 4, y + 4, w - 8, 100);
+
+      var frameX = x + 52, frameY = y + 132, frameS = 220;
+      c.save();
+      c.shadowColor = hexA(p.accent, 0.8);
+      c.shadowBlur = 60;
+      c.fillStyle = 'rgba(0,0,0,0.65)';
+      c.fillRect(frameX, frameY, frameS, frameS);
+      c.restore();
+      c.strokeStyle = p.accent;
+      c.lineWidth = 5;
+      c.strokeRect(frameX, frameY, frameS, frameS);
+      pixelFace(c, frameX + 18, frameY + 18, frameS - 36);
+
+      pixelText(c, String(p.name).toUpperCase(), x + 320, y + 30, 72, '#ffffff', { shadow: true });
+
+      c.save();
+      c.fillStyle = p.accent;
+      c.fillRect(x + 322, y + 122, pixelWidth(String(p.element).toUpperCase(), 26) + 36, 40);
+      pixelText(c, String(p.element).toUpperCase(), x + 340, y + 129, 26, '#0b0b10');
+      c.restore();
+
+      for (var i = 0; i < stats.length; i++) {
+        var ry = y + 210 + i * 118;
+        var grow = E.outExpo(seg(t, 0.5 + i * 0.14, 1.6 + i * 0.14));
+        var app = E.outCubic(seg(t, 0.3 + i * 0.12, 0.7 + i * 0.12));
+        c.save();
+        c.globalAlpha = o * app;
+        pixelText(c, String(stats[i][0]).toUpperCase(), x + 320, ry, 30, '#c9ccd6');
+        pixelText(c, String(Math.round(stats[i][1] * grow)), x + w - 60, ry - 6, 40, p.accent, { align: 'right' });
+        pixelBar(c, x + 320, ry + 48, w - 380, 28, (stats[i][1] / 100) * grow, p.accent);
+        c.restore();
+      }
+
+      c.save();
+      c.globalAlpha = o * E.outCubic(seg(t, 1.2, 1.7));
+      pixelText(c, String(p.element).toUpperCase() + ' ATTUNED', x + 52, y + h - 96, 40, '#8f93a3');
+      c.fillStyle = p.accent;
+      c.fillRect(x + 52, y + h - 42, 60, 6);
+      c.restore();
+
+      c.restore();
+      c.restore();
+    }
+  },
+
+  /* 3. Elimination overlay ---------------------------------------------- */
+  {
+    id: 'elimination',
+    name: 'Elimination Overlay',
+    group: 'Minecraft',
+    duration: 3.6,
+    fields: [
+      { key: 'name', label: 'Player name', type: 'text', value: 'SHADOWHUNTER' },
+      { key: 'place', label: 'Place', type: 'text', value: '#3' },
+      { key: 'extra', label: 'Extra line', type: 'text', value: '4 KILLS' },
+      { key: 'accent', label: 'Accent colour', type: 'color', value: '#ff3b3b' }
     ],
     draw: function (c, t, p, dur) {
       var o = 1 - E.inCubic(seg(t, dur - 0.5, dur));
       if (o <= 0) return;
-      var x = 380;
-      var maxW = 1160;
+      var slam = E.outBack(seg(t, 0.06, 0.42), 2.2);
+      var shakeAmp = Math.max(0, 1 - seg(t, 0.06, 0.7)) * 16;
+      var sx = Math.sin(t * 97) * shakeAmp;
+      var sy = Math.cos(t * 83) * shakeAmp;
 
-      setFont(c, 76, 600, p.font);
-      var lines = wrapText(c, p.text, maxW).slice(0, 5);
-      var lh = 100;
+      var bandY = 420, bandH = 300;
+      c.save();
+      c.globalAlpha = o;
+      c.translate(sx, sy);
+
+      var mid = 960;
+      c.save();
+      c.translate(mid, bandY + bandH / 2);
+      var sc = 0.7 + 0.3 * Math.min(1, Math.max(0, slam));
+      c.scale(sc * (2 - sc), 1);
+      c.translate(-mid, -(bandY + bandH / 2));
+
+      c.beginPath();
+      c.moveTo(-80, bandY + 42);
+      c.lineTo(2000, bandY - 18);
+      c.lineTo(2000, bandY + bandH - 46);
+      c.lineTo(-80, bandY + bandH + 22);
+      c.closePath();
+      c.save();
+      c.shadowColor = hexA(p.accent, 0.85);
+      c.shadowBlur = 70;
+      var g = c.createLinearGradient(0, bandY, 0, bandY + bandH);
+      g.addColorStop(0, 'rgba(20,6,8,0.94)');
+      g.addColorStop(0.5, 'rgba(72,8,14,0.96)');
+      g.addColorStop(1, 'rgba(16,4,6,0.94)');
+      c.fillStyle = g;
+      c.fill();
+      c.restore();
+
+      c.save();
+      c.clip();
+      c.fillStyle = hexA(p.accent, 0.95);
+      c.fillRect(0, bandY - 30, 1920, 10);
+      c.fillRect(0, bandY + bandH + 26, 1920, 10);
+      c.fillStyle = 'rgba(0,0,0,0.28)';
+      for (var l = 0; l < 14; l++) c.fillRect(0, bandY + l * 24 + (l % 2) * 6, 1920, 3);
+      c.restore();
+
+      c.shadowBlur = 0;
+      c.shadowColor = 'transparent';
+      c.shadowOffsetX = 0;
+      c.shadowOffsetY = 0;
+      pixelText(c, 'ELIMINATED', 960, bandY + 56, 150, '#ffffff', { align: 'center' });
+
+      c.fillStyle = 'rgba(255,255,255,0.35)';
+      c.fillRect(300, bandY + 232, 1320, 4);
+
+      pixelText(c, String(p.name).toUpperCase(), 340, bandY + 258, 40, '#ffffff');
+      pixelText(c, String(p.extra).toUpperCase(), 1580, bandY + 258, 40, '#c9ccd6', { align: 'right' });
+
+      c.save();
+      c.fillStyle = p.accent;
+      c.fillRect(1180, bandY + 250, 96, 56);
+      pixelText(c, String(p.place).toUpperCase(), 1228, bandY + 258, 34, '#ffffff', { align: 'center' });
+      c.restore();
+
+      c.restore();
+
+      var flick = seg(t, 0.02, 0.3);
+      if (flick < 1) {
+        for (var gi = 0; gi < 3; gi++) {
+          var gy = bandY + 40 + gi * 70;
+          c.save();
+          c.beginPath();
+          c.rect(0, gy, 1920, 26);
+          c.clip();
+          c.globalAlpha = o * (1 - flick) * 0.7;
+          pixelText(c, 'ELIMINATED', 960 + (gi % 2 ? 26 : -26), bandY + 56, 150,
+            gi % 2 ? '#ff3355' : '#30e0ff', { align: 'center' });
+          c.restore();
+        }
+      }
+
+      c.restore();
+    }
+  },
+
+  /* 4. 3D item showcase -------------------------------------------------- */
+  {
+    id: 'showcase',
+    name: '3D Item Showcase',
+    group: '3D',
+    duration: 4.5,
+    fields: [
+      { key: 'item', label: 'Item name', type: 'text', value: 'DIAMOND SWORD' },
+      { key: 'rarity', label: 'Rarity tag', type: 'text', value: 'LEGENDARY' },
+      {
+        key: 'block',
+        label: 'Block style',
+        type: 'select',
+        value: 'diamond',
+        options: [
+          { label: 'Diamond', value: 'diamond' },
+          { label: 'Grass', value: 'grass' },
+          { label: 'Gold', value: 'gold' },
+          { label: 'Redstone', value: 'redstone' },
+          { label: 'Amethyst', value: 'amethyst' },
+          { label: 'Emerald', value: 'emerald' }
+        ]
+      },
+      { key: 'accent', label: 'Glow colour', type: 'color', value: '#7be3e8' }
+    ],
+    draw: function (c, t, p, dur) {
+      var o = 1 - E.inCubic(seg(t, dur - 0.55, dur));
+      if (o <= 0) return;
+      var inA = E.outBack(seg(t, 0.05, 0.7), 1.4);
+      var style = BLOCKS[p.block] || BLOCKS.diamond;
+      var cx = 960, cy = 415;
 
       c.save();
       c.globalAlpha = o;
 
       c.save();
-      setFont(c, 300, 700, "Georgia, 'Times New Roman', serif");
-      c.fillStyle = p.accent;
-      c.globalAlpha = o * E.outCubic(seg(t, 0.04, 0.7));
-      c.textAlign = 'left';
-      c.textBaseline = 'alphabetic';
-      c.fillText('\u201C', x - 30, 330);
+      var g = c.createRadialGradient(cx, cy, 40, cx, cy, 620);
+      g.addColorStop(0, hexA(p.accent, 0.3));
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(cx, cy, 620, 0, 7);
+      c.fill();
       c.restore();
 
-      var y = 450;
-      for (var i = 0; i < lines.length; i++) {
-        var pl = seg(t, 0.16 + i * 0.13, 0.72 + i * 0.13);
-        if (pl > 0) {
-          var e = E.outCubic(pl);
-          c.save();
-          c.beginPath();
-          c.rect(x - 24, y - lh * 0.9, maxW * e + 24, lh * 1.2);
-          c.clip();
-          c.globalAlpha = o;
-          setFont(c, 76, 600, p.font);
-          c.fillStyle = p.textColor;
-          c.textAlign = 'left';
-          c.textBaseline = 'alphabetic';
-          c.fillText(lines[i], x, y + (1 - e) * lh * 0.55);
-          c.restore();
-        }
-        y += lh;
+      c.save();
+      c.globalAlpha = o * 0.5;
+      c.fillStyle = p.accent;
+      c.beginPath();
+      c.ellipse(cx, cy + 275, 290, 30, 0, 0, 7);
+      c.fill();
+      c.restore();
+
+      sparkles(c, cx, cy, 430, t, p.accent, 16);
+
+      c.save();
+      c.translate(cx, cy);
+      var s = Math.max(0.001, inA);
+      c.scale(s, s);
+      c.translate(-cx, -cy);
+      var bob = Math.sin(t * 1.8) * 18;
+      drawCube(c, cx, cy + bob, 165, t * 0.9, 0.42 - Math.sin(t * 1.1) * 0.05, style);
+      c.restore();
+
+      c.save();
+      c.globalAlpha = o * E.outCubic(seg(t, 0.7, 1.3));
+      var labelW = pixelWidth(String(p.item).toUpperCase(), 64) + 30;
+      pixelText(c, String(p.rarity).toUpperCase(), cx, 782, 30, p.accent, { align: 'center' });
+
+      c.fillStyle = 'rgba(0,0,0,0.55)';
+      c.fillRect(cx - labelW / 2, 828, labelW, 10);
+      c.fillStyle = p.accent;
+      c.fillRect(cx - labelW / 2, 828, labelW * E.outCubic(seg(t, 0.8, 1.5)), 10);
+
+      pixelText(c, String(p.item).toUpperCase(), cx, 862, 64, '#ffffff', {
+        align: 'center', shadow: true, shadowX: 3, shadowY: 4
+      });
+      c.restore();
+
+      c.restore();
+    }
+  },
+
+  /* 5. Pixel title ------------------------------------------------------- */
+  {
+    id: 'pixeltitle',
+    name: 'Pixel Title',
+    group: 'Minecraft',
+    duration: 4,
+    fields: [
+      { key: 'title', label: 'Title', type: 'text', value: 'LAST PLAYER' },
+      { key: 'subtitle', label: 'Subtitle', type: 'text', value: 'STANDING' },
+      F_ACCENT
+    ],
+    draw: function (c, t, p, dur) {
+      var o = 1 - E.inCubic(seg(t, dur - 0.5, dur));
+      if (o <= 0) return;
+      var title = String(p.title).toUpperCase();
+      var tw = pixelWidth(title, 132);
+      var startX = 960 - tw / 2;
+      var type = E.outCubic(seg(t, 0.1, 1.15));
+
+      c.save();
+      c.globalAlpha = o;
+      c.translate(0, -30 * (1 - o));
+
+      c.save();
+      c.globalAlpha = o * E.outCubic(seg(t, 0.05, 0.7));
+      drawCube(c, 250, 540, 62, t * 0.7, 0.5, BLOCKS.emerald);
+      drawCube(c, 1670, 540, 62, -t * 0.7, 0.5, BLOCKS.gold);
+      c.restore();
+
+      c.save();
+      c.beginPath();
+      c.rect(startX - 20, 360, Math.max(0, tw * type) + 20, 240);
+      c.clip();
+      pixelText(c, title, startX, 380, 132, '#ffffff', {
+        shadow: true, shadowX: 4, shadowY: 6
+      });
+      c.restore();
+
+      if (type < 1) {
+        var curX = startX + tw * type;
+        c.fillStyle = p.accent;
+        c.fillRect(curX + 6, 392, 16, 128);
       }
 
-      var aA = E.outCubic(seg(t, 0.85, 1.35));
-      if (aA > 0) {
+      var sub = E.outCubic(seg(t, 0.9, 1.4));
+      if (sub > 0) {
         c.save();
-        c.globalAlpha = o * aA;
+        c.globalAlpha = o * sub;
+        var sw = pixelWidth(String(p.subtitle).toUpperCase(), 46);
         c.fillStyle = p.accent;
-        c.beginPath();
-        c.arc(x + 10, y + 34, 9, 0, 7);
-        c.fill();
-        setFont(c, 40, 700, p.font);
-        c.fillStyle = p.subColor;
-        c.textAlign = 'left';
-        c.textBaseline = 'middle';
-        c.fillText(p.author, x + 40, y + 35);
+        c.fillRect(960 - sw / 2 - 34, 610, 20, 52);
+        c.fillRect(960 + sw / 2 + 14, 610, 20, 52);
+        pixelText(c, String(p.subtitle).toUpperCase(), 960, 612, 46, p.accent, { align: 'center' });
         c.restore();
       }
 

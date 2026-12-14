@@ -184,6 +184,16 @@
       el.type = 'color';
       el.value = p[f.key] || '#ffffff';
       el.oninput = function () { p[f.key] = el.value; };
+    } else if (f.type === 'select') {
+      el = document.createElement('select');
+      (f.options || []).forEach(function (opt) {
+        var o = document.createElement('option');
+        o.value = opt.value;
+        o.textContent = opt.label;
+        if (opt.value === p[f.key]) o.selected = true;
+        el.appendChild(o);
+      });
+      el.onchange = function () { p[f.key] = el.value; };
     } else if (f.type === 'font') {
       el = document.createElement('select');
       FONTS.forEach(function (opt) {
