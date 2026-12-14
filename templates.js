@@ -73,11 +73,104 @@ function shade(hex, k) {
 
 var PX_CACHE = {};
 
-/* Draws blocky text. The text is rendered small once, then scaled up with
-   smoothing off, so it gets hard pixel edges like a game font. */
+/* ---------- Minecraft's own bitmap font ---------- */
+
+var MCFONT = { ready: false, img: null, widths: [], tints: {} };
+
+function mcFontBuild() {
+  if (MCFONT.ready) return true;
+  var img = window.MC && window.MC.ascii;
+  if (!img || !img.width) return false;
+  var cv = document.createElement('canvas');
+  cv.width = img.width;
+  cv.height = img.height;
+  var g = cv.getContext('2d');
+  g.drawImage(img, 0, 0);
+  var data;
+  try { data = g.getImageData(0, 0, cv.width, cv.height).data; } catch (e) { return false; }
+  var widths = [];
+  for (var i = 0; i < 256; i++) {
+    var cx = (i % 16) * 8;
+    var cy = Math.floor(i / 16) * 8;
+    var w = 0;
+    for (var py = 0; py < 8; py++) {
+      for (var px = 0; px < 8; px++) {
+        if (data[((cy + py) * cv.width + (cx + px)) * 4 + 3] > 10 && px + 1 > w) w = px + 1;
+      }
+    }
+    widths[i] = w;
+  }
+  MCFONT.widths = widths;
+  MCFONT.img = img;
+  MCFONT.ready = true;
+  return true;
+}
+
+function mcTint(color) {
+  if (MCFONT.tints[color]) return MCFONT.tints[color];
+  var cv = document.createElement('canvas');
+  cv.width = MCFONT.img.width;
+  cv.height = MCFONT.img.height;
+  var g = cv.getContext('2d');
+  g.drawImage(MCFONT.img, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = color;
+  g.fillRect(0, 0, cv.width, cv.height);
+  MCFONT.tints[color] = cv;
+  return cv;
+}
+
+function mcScale(height) {
+  return Math.max(1, Math.round(height / 8));
+}
+
+function mcTextWidth(text, scale) {
+  var w = 0;
+  for (var i = 0; i < text.length; i++) {
+    var code = text.charCodeAt(i);
+    var adv = code === 32 ? 4 : (MCFONT.widths[code > 255 ? 63 : code] || 6);
+    w += (adv + 1) * scale;
+  }
+  return Math.max(0, w - scale);
+}
+
+function mcPaint(c, tint, text, x, y, scale) {
+  var cursor = x;
+  for (var i = 0; i < text.length; i++) {
+    var code = text.charCodeAt(i);
+    if (code === 32) { cursor += 5 * scale; continue; }
+    var idx = code < 32 || code > 255 ? 63 : code;
+    c.drawImage(tint, (idx % 16) * 8, Math.floor(idx / 16) * 8, 8, 8, cursor, y, 8 * scale, 8 * scale);
+    cursor += ((MCFONT.widths[idx] || 6) + 1) * scale;
+  }
+}
+
+function mcTextDraw(c, text, x, y, height, color, o) {
+  var scale = mcScale(height);
+  var dh = 8 * scale;
+  var total = mcTextWidth(text, scale);
+  var dx = x - (o.align === 'center' ? total / 2 : o.align === 'right' ? total : 0);
+  var dy = y - (o.baseline === 'middle' ? dh / 2 : 0);
+  var base = c.globalAlpha;
+  var smooth = c.imageSmoothingEnabled;
+  c.imageSmoothingEnabled = false;
+
+  if (o.shadow) {
+    c.globalAlpha = base * (o.shadowAlpha === undefined ? 0.6 : o.shadowAlpha);
+    mcPaint(c, mcTint(o.shadowColor || '#3f3f3f'), text, dx + scale, dy + scale, scale);
+    c.globalAlpha = base;
+  }
+
+  mcPaint(c, mcTint(color), text, dx, dy, scale);
+  c.imageSmoothingEnabled = smooth;
+  return { w: total, h: dh };
+}
+
+/* Draws blocky text. Uses the game font when the Minecraft files are present. */
 function pixelText(c, text, x, y, height, color, o) {
   o = o || {};
   text = String(text);
+  if (mcFontBuild()) return mcTextDraw(c, text, x, y, height, color, o);
   var res = 16;
   var scale = Math.max(1, Math.round(height / res));
   var font = o.font || "Consolas, 'Courier New', monospace";
@@ -123,6 +216,7 @@ function pixelText(c, text, x, y, height, color, o) {
 
 function pixelWidth(text, height, o) {
   o = o || {};
+  if (mcFontBuild()) return mcTextWidth(String(text), mcScale(height));
   var res = 16;
   var scale = Math.max(1, Math.round(height / res));
   var font = o.font || "Consolas, 'Courier New', monospace";
@@ -399,8 +493,85 @@ function pushLimb(list, parent, px, py, pz, w, h, d, color, angle) {
   return pm;
 }
 
+/* UV layout of a 64 x 64 Minecraft skin. */
+var SKIN_PARTS = {
+  head: { u: 0, v: 0, w: 8, h: 8, d: 8 },
+  body: { u: 16, v: 16, w: 8, h: 12, d: 4 },
+  armR: { u: 40, v: 16, w: 4, h: 12, d: 4 },
+  armL: { u: 32, v: 48, w: 4, h: 12, d: 4 },
+  legR: { u: 0, v: 16, w: 4, h: 12, d: 4 },
+  legL: { u: 16, v: 48, w: 4, h: 12, d: 4 }
+};
+
+/* One body part, textured with the real skin. */
+function pushSkinBox(list, m, dims, img) {
+  var w = dims.w, h = dims.h, d = dims.d;
+  var X = w / 2, Y = h / 2, Z = d / 2;
+  var V = [
+    [-X, -Y, -Z], [X, -Y, -Z], [X, Y, -Z], [-X, Y, -Z],
+    [-X, -Y, Z], [X, -Y, Z], [X, Y, Z], [-X, Y, Z]
+  ];
+  var P = [];
+  for (var v = 0; v < 8; v++) P.push(m4apply(m, V[v]));
+
+  var rects = [
+    [dims.u + d, dims.v + d, w, h],
+    [dims.u + d + w + d, dims.v + d, w, h],
+    [dims.u, dims.v + d, d, h],
+    [dims.u + d + w, dims.v + d, d, h],
+    [dims.u + d, dims.v, w, d],
+    [dims.u + d + w, dims.v, w, d]
+  ];
+
+  for (var i = 0; i < BOX_FACES.length; i++) {
+    var f = BOX_FACES[i];
+    var n = m4dir(m, f.n);
+    if (n[2] <= 0.0001) continue;
+    var pts = [];
+    var depth = 0;
+    for (var j = 0; j < 4; j++) {
+      pts.push(P[f.i[j]]);
+      depth += P[f.i[j]][2];
+    }
+    var r = rects[i];
+    list.push({
+      pts: pts, depth: depth / 4,
+      tex: { img: img, sx: r[0], sy: r[1], sw: r[2], sh: r[3] }
+    });
+  }
+}
+
+/* A player built from real skin textures. */
+function pushSkinCharacter(list, o) {
+  var m = m4trans(o.x, o.y || 0, o.z || 0);
+  m = m4mul(m, m4rotY(o.yaw || 0));
+  if (o.tilt) m = m4mul(m, m4rotZ(o.tilt));
+  if (o.scale) m = m4mul(m, m4scale(o.scale));
+
+  var img = o.skinImg;
+  var pants = o.pants || '#2a2a38';
+
+  function limb(name, px, py, pz, angle, colour) {
+    var pm = m4mul(m, m4trans(px, py, pz));
+    pm = m4mul(pm, m4rotX(angle));
+    var d = SKIN_PARTS[name];
+    pushSkinBox(list, m4mul(pm, m4trans(0, -d.h / 2, 0)), d, img);
+    return pm;
+  }
+
+  limb('legL', -2.05, 12, 0, o.legL || 0, pants);
+  limb('legR', 2.05, 12, 0, o.legR || 0, pants);
+  pushSkinBox(list, m4mul(m, m4trans(0, 18, 0)), SKIN_PARTS.body, img);
+  limb('armL', -6, 24, 0, o.armL || 0, pants);
+  var armR = limb('armR', 6, 24, 0, o.armR || 0, pants);
+  pushSkinBox(list, m4mul(m, m4trans(0, 28, 0)), SKIN_PARTS.head, img);
+
+  return armR;
+}
+
 /* A Minecraft style player: 8:12:4 body, 8 head, 4 wide limbs. 1 unit = 1 skin pixel. */
 function pushCharacter(list, o) {
+  if (o.skinImg) return pushSkinCharacter(list, o);
   var m = m4trans(o.x, o.y || 0, o.z || 0);
   m = m4mul(m, m4rotY(o.yaw || 0));
   if (o.tilt) m = m4mul(m, m4rotZ(o.tilt));
@@ -874,7 +1045,16 @@ var TEMPLATES = [
     duration: 3,
     fields: [
       { key: 'bgText', label: 'Background text', type: 'text', value: 'COMBAT' },
-      { key: 'heroShirt', label: 'Hero colour', type: 'color', value: '#2fbfa0' },
+      {
+        key: 'heroSkin', label: 'Hero skin', type: 'select', value: 'steve',
+        options: [
+          { label: 'Steve', value: 'steve' },
+          { label: 'Alex', value: 'alex' },
+          { label: 'Ari', value: 'ari' },
+          { label: 'Kai', value: 'kai' }
+        ]
+      },
+      { key: 'heroShirt', label: 'Hero fallback colour', type: 'color', value: '#2fbfa0' },
       { key: 'leftShirt', label: 'Left player colour', type: 'color', value: '#8a2be2' },
       { key: 'rightShirt', label: 'Right player colour', type: 'color', value: '#c0392b' },
       { key: 'accent', label: 'Text and frame colour', type: 'color', value: '#ff5cf0' }
@@ -897,15 +1077,24 @@ var TEMPLATES = [
       c.scale(push, push);
       c.translate(-960 + sx, -540 + sy);
 
-      var gg = c.createRadialGradient(800, 700, 40, 800, 700, 760);
-      gg.addColorStop(0, hexA(p.heroShirt, 0.32));
+      var gg = c.createRadialGradient(620, 790, 40, 620, 790, 900);
+      gg.addColorStop(0, hexA(p.heroShirt, 0.5));
+      gg.addColorStop(0.55, hexA(p.heroShirt, 0.16));
       gg.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = gg;
       c.beginPath();
-      c.arc(800, 700, 780, 0, 7);
+      c.arc(620, 790, 920, 0, 7);
       c.fill();
 
-      for (var d = 0; d < 36; d++) {
+      var lgg = c.createRadialGradient(1380, 430, 20, 1380, 430, 520);
+      lgg.addColorStop(0, hexA(p.accent, 0.26));
+      lgg.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = lgg;
+      c.beginPath();
+      c.arc(1380, 430, 540, 0, 7);
+      c.fill();
+
+      for (var d = 0; d < 52; d++) {
         var dx = (d * 97) % 1920;
         var drift = Math.sin(t * 0.6 + d) * 30;
         var dy = ((d * 173) % 1080) - t * (16 + (d % 5) * 7);
@@ -918,37 +1107,88 @@ var TEMPLATES = [
       c.globalAlpha = o;
 
       var rise = (1 - E.outCubic(seg(t, 0.15, 0.95))) * 90;
-      extrudeText(c, String(p.bgText).toUpperCase(), 1000, 240 + rise, 260, p.accent, shade(p.accent, 0.42), 15);
+      extrudeText(c, String(p.bgText).toUpperCase(), 1010, 152 + rise, 236, p.accent, shade(p.accent, 0.42), 15);
 
       var inL = E.outBack(seg(t, 0.4, 1.05), 1.5);
       var inR = E.outBack(seg(t, 0.5, 1.15), 1.5);
       var bob = Math.sin(t * 3.2) * 9;
       var faces = [];
 
-      pushCharacter(faces, {
-        x: -38 + 9 * inL, y: 52 + bob, z: -4, yaw: 0.8,
-        shirt: p.leftShirt, hair: '#241a2e',
-        armL: -0.9, armR: -2.2, legL: 0.55, legR: -0.35,
-        weapon: '#7ce8ff'
+      var mc = window.MC || {};
+
+      var armLft = pushCharacter(faces, {
+        x: -62 + 10 * inL, y: 55 + bob, z: -6, yaw: 0.95,
+        shirt: p.leftShirt, hair: '#241a2e', skinImg: mc.ari || null,
+        armL: -0.55, armR: -0.62, legL: 0.55, legR: -0.35
+      });
+      var armRgt = pushCharacter(faces, {
+        x: 56 - 10 * inR, y: 46 - bob, z: -4, yaw: -0.85,
+        shirt: p.rightShirt, hair: '#2b1a16', skinImg: mc.kai || null,
+        armL: 0.4, armR: -0.7, legL: -0.45, legR: 0.55
       });
       pushCharacter(faces, {
-        x: 35 - 9 * inR, y: 50 - bob, z: -2, yaw: -0.8,
-        shirt: p.rightShirt, hair: '#2b1a16',
-        armL: 0.45, armR: -1.75, legL: -0.45, legR: 0.55,
-        weapon: '#ffffff'
-      });
-      pushCharacter(faces, {
-        x: -18, y: -4, z: 8, yaw: 0.3, scale: 2.3,
-        shirt: p.heroShirt, hair: '#26705f',
+        x: -40, y: -26, z: 8, yaw: 0.28, scale: 2.35,
+        shirt: p.heroShirt, hair: '#26705f', skinImg: mc[p.heroSkin] || mc.steve || null,
         armL: 0.12, armR: -0.16, legL: 0.05, legR: -0.05
       });
 
+      function addItem(img, arm, size) {
+        if (!img || !arm) return;
+        var hand = m4apply(arm, [0, -10.5, 0]);
+        var tip = m4apply(arm, [0, -22, 0]);
+        var ang = Math.atan2(hand[1] - tip[1], tip[0] - hand[0]);
+        faces.push({
+          depth: hand[2] + 4,
+          sprite: { img: img, x: hand[0], y: hand[1], angle: ang + Math.PI / 4, size: size }
+        });
+      }
+      addItem(mc.trident, armLft, 172);
+      addItem(mc.diamond_sword, armRgt, 150);
+
       faces.sort(function (a, b) { return a.depth - b.depth; });
+
+      function project(pt) { return [960 + pt[0] * k, ground - pt[1] * k]; }
+
       for (var i = 0; i < faces.length; i++) {
         var f = faces[i];
+
+        if (f.sprite) {
+          var sp = f.sprite;
+          var spx = project([sp.x, sp.y, 0]);
+          c.save();
+          c.translate(spx[0], spx[1]);
+          c.rotate(sp.angle);
+          c.imageSmoothingEnabled = false;
+          var grip = sp.size * 0.22;
+          c.drawImage(sp.img, -sp.size / 2 + grip, -sp.size / 2 + grip, sp.size, sp.size);
+          c.restore();
+          continue;
+        }
+
+        var q0 = project(f.pts[0]);
+        var q1 = project(f.pts[1]);
+        var q3 = project(f.pts[3]);
+
+        if (f.tex) {
+          var t = f.tex;
+          c.save();
+          c.imageSmoothingEnabled = false;
+          c.transform(
+            (q1[0] - q0[0]) / t.sw, (q1[1] - q0[1]) / t.sw,
+            (q0[0] - q3[0]) / t.sh, (q0[1] - q3[1]) / t.sh,
+            q3[0], q3[1]
+          );
+          c.drawImage(t.img, t.sx, t.sy, t.sw, t.sh, 0, 0, t.sw, t.sh);
+          c.restore();
+          continue;
+        }
+
         c.beginPath();
-        c.moveTo(960 + f.pts[0][0] * k, ground - f.pts[0][1] * k);
-        for (var j = 1; j < 4; j++) c.lineTo(960 + f.pts[j][0] * k, ground - f.pts[j][1] * k);
+        c.moveTo(q0[0], q0[1]);
+        for (var j = 1; j < 4; j++) {
+          var q = project(f.pts[j]);
+          c.lineTo(q[0], q[1]);
+        }
         c.closePath();
         c.fillStyle = f.col;
         c.fill();

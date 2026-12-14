@@ -32,3 +32,10 @@ Fields listed in `fields` appear in the panel on their own.
 PNG frames with a transparent background at 1920x1080, 1080x1920, 1080x1080,
 4K or 720p, at 24, 30 or 60 fps.
 Import the folder as an image sequence in your editor and put it above the video.
+
+## Minecraft art
+
+The app loads real block and item textures, player skins and the game font
+from `assets/mc/`. These files come from the owner's own Minecraft install and
+stay the property of Mojang. Use this build for your own videos only.
+Delete `assets/mc/` and every page falls back to flat colours.

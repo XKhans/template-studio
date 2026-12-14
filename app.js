@@ -4,6 +4,30 @@
   var SHOT = qs.has('shot');
 
   window.ASSETS = {};
+  window.MC = {};
+
+  /* Real Minecraft art from the game files. Pages without them fall back
+     to the flat colours in templates.js. */
+  var MC_FILES = [
+    'ascii', 'grass_block_top', 'grass_block_side', 'dirt', 'stone', 'oak_planks',
+    'cobblestone', 'diamond_block', 'gold_block', 'emerald_block', 'netherite_block',
+    'redstone_block', 'amethyst_block', 'diamond_sword', 'iron_sword', 'golden_sword',
+    'netherite_sword', 'trident', 'steve', 'alex', 'ari', 'kai'
+  ];
+  var mcLeft = MC_FILES.length;
+  MC_FILES.forEach(function (name) {
+    var im = new Image();
+    im.onload = function () {
+      window.MC[name] = im;
+      mcLeft--;
+      if (mcLeft === 0 && window.mcFontBuild) window.mcFontBuild();
+    };
+    im.onerror = function () {
+      mcLeft--;
+      if (mcLeft === 0 && window.mcFontBuild) window.mcFontBuild();
+    };
+    im.src = 'assets/mc/' + name + '.png';
+  });
 
   var canvas = document.getElementById('canvas');
   var ctx = canvas.getContext('2d');
